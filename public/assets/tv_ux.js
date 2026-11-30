@@ -229,8 +229,15 @@
 
   // ---------- Chart Context Menu ----------
   let chartMenu = null;
-  const hideChartMenu = () => { if (chartMenu) { chartMenu.remove(); chartMenu = null; document.removeEventListener('keydown', chartMenuEsc); } };
   const chartMenuEsc = (e) => { if (e.key === 'Escape') hideChartMenu(); };
+  const chartMenuOutside = (e) => { if (!chartMenu || !chartMenu.contains(e.target)) hideChartMenu(); };
+  const hideChartMenu = () => {
+    if (chartMenu) {
+      chartMenu.remove(); chartMenu = null;
+      document.removeEventListener('mousedown', chartMenuOutside, true);
+      document.removeEventListener('keydown', chartMenuEsc);
+    }
+  };
   function showChartMenu(pane, clientX, clientY, hooks) {
     hideChartMenu();
     const r = pane.cv.getBoundingClientRect();
@@ -273,9 +280,14 @@
       else if (a === 'compare') hooks.compare(pane);
       else if (a === 'shot') takeScreenshot(pane);
       else if (a === 'togdw') { pane.dw.setHidden(!pane.dw.hidden); toast(pane.dw.hidden ? 'Рисунки скрыты' : 'Рисунки показаны'); }
-      else if (a === 'togind') { pane.indHidden = !pane.indHidden; pane.refreshIndicators(true); toast(pane.indHidden ? 'Индикаторы скрыты' : 'Индикаторы показаны'); }
+      else if (a === 'togind') {
+        pane.indHidden = !pane.indHidden;
+        pane.refreshIndicators(true);
+        if (pane.main) pane.main.setData(pane.series(pane.candles));
+        toast(pane.indHidden ? 'Индикаторы скрыты' : 'Индикаторы показаны');
+      }
     };
-    setTimeout(() => document.addEventListener('mousedown', hideChartMenu, { once: true }), 0);
+    setTimeout(() => document.addEventListener('mousedown', chartMenuOutside, true), 0);
     document.addEventListener('keydown', chartMenuEsc);
   }
 
@@ -307,7 +319,7 @@
       hideChartMenu();
       hooks.onDrawingAction(pane, obj, a);
     });
-    setTimeout(() => document.addEventListener('mousedown', hideChartMenu, { once: true }), 0);
+    setTimeout(() => document.addEventListener('mousedown', chartMenuOutside, true), 0);
     document.addEventListener('keydown', chartMenuEsc);
   }
 

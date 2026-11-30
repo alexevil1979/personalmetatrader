@@ -1264,7 +1264,15 @@
     syncMaxPaneUi();
   }
   let plusMenu = null;
-  const hidePlusMenu = () => { if (plusMenu) { plusMenu.remove(); plusMenu = null; } };
+  const plusMenuEsc = (e) => { if (e.key === 'Escape') hidePlusMenu(); };
+  const plusMenuOutside = (e) => { if (!plusMenu || !plusMenu.contains(e.target)) hidePlusMenu(); };
+  const hidePlusMenu = () => {
+    if (plusMenu) {
+      plusMenu.remove(); plusMenu = null;
+      document.removeEventListener('mousedown', plusMenuOutside, true);
+      document.removeEventListener('keydown', plusMenuEsc);
+    }
+  };
   function openPlusPriceMenu(p, price, x, y) {
     hidePlusMenu();
     const m = document.createElement('div');
@@ -1277,7 +1285,8 @@
     m.style.top = Math.min(y, window.innerHeight - 160) + 'px';
     document.body.appendChild(m);
     plusMenu = m;
-    setTimeout(() => document.addEventListener('mousedown', hidePlusMenu, { once: true }), 0);
+    setTimeout(() => document.addEventListener('mousedown', plusMenuOutside, true), 0);
+    document.addEventListener('keydown', plusMenuEsc);
     m.onclick = (e) => {
       const it = e.target.closest('[data-pa]'); if (!it) return;
       const act = it.dataset.pa;
@@ -1611,8 +1620,15 @@
 
   // ---------- price scale context menu ----------
   let scaleMenu = null;
-  const hideScaleMenu = () => { if (scaleMenu) { scaleMenu.remove(); scaleMenu = null; document.removeEventListener('keydown', scaleMenuEsc); } };
   const scaleMenuEsc = (e) => { if (e.key === 'Escape') hideScaleMenu(); };
+  const scaleMenuOutside = (e) => { if (!scaleMenu || !scaleMenu.contains(e.target)) hideScaleMenu(); };
+  const hideScaleMenu = () => {
+    if (scaleMenu) {
+      scaleMenu.remove(); scaleMenu = null;
+      document.removeEventListener('mousedown', scaleMenuOutside, true);
+      document.removeEventListener('keydown', scaleMenuEsc);
+    }
+  };
   function showScaleMenu(p, x, y) {
     hideScaleMenu();
     const LC = LightweightCharts, ps = p.chart.priceScale('right'), mode = ps.options().mode;
@@ -1638,7 +1654,7 @@
       syncBottomScaleUi(); p.tickCountdown();
       hideScaleMenu();
     };
-    setTimeout(() => document.addEventListener('mousedown', hideScaleMenu, { once: true }), 0);
+    setTimeout(() => document.addEventListener('mousedown', scaleMenuOutside, true), 0);
     document.addEventListener('keydown', scaleMenuEsc);
   }
 
