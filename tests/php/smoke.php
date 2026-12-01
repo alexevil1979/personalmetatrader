@@ -15,6 +15,7 @@ use PMT\Bybit\Market;
 use PMT\Core\Alerts;
 use PMT\Core\Crypto;
 use PMT\Core\Env;
+use PMT\Core\IndicatorSignals;
 use PMT\Core\Paper;
 use PMT\Core\Tg;
 
@@ -131,5 +132,51 @@ foreach (HistorySync::DEFAULT_WATCH as $wsym) {
     assertSameVal($wsym, Market::checkSymbol($wsym), 'default watch valid ' . $wsym);
 }
 echo "OK HistorySync\n";
+
+// 9. IndicatorSignals extraction, deduplication, formatting & pane collection
+$res = [
+    'ok' => true,
+    'times' => [1000, 4600, 8200],
+    'labels' => [
+        ['x' => 1, 'y' => 60100.5, 'text' => '▼', 'xloc' => 'bar_index', 'style' => 'label_down'],
+        ['x' => 2, 'y' => 59800.0, 'text' => '▲', 'xloc' => 'bar_index', 'style' => 'label_up'],
+        ['x' => 2, 'y' => 59810.0, 'text' => 'BUY', 'xloc' => 'bar_index', 'style' => 'label_up'],
+        ['x' => 8200000, 'y' => 59800.0, 'text' => '▲', 'xloc' => 'bar_time', 'style' => 'label_up'],
+    ],
+    'shapes' => [
+        ['bar' => 0, 'style' => 'triangleup', 'text' => ''],
+        ['bar' => 2, 'style' => 'triangleup', 'text' => '▲'],
+        ['bar' => 1, 'style' => 'triangledown', 'text' => ''],
+    ],
+    'alerts' => [
+        ['bar' => 2, 'message' => 'Custom Alert'],
+    ],
+];
+$s0 = IndicatorSignals::extractBarSignals($res, 1000);
+assertSameVal(1, count($s0), 'bar 1000 blank triangleup shape');
+assertSameVal('up', $s0[0]['dir'], 'bar 1000 up');
+$s2 = IndicatorSignals::extractBarSignals($res, 8200);
+assertSameVal(2, count($s2), 'bar 8200 deduped signals (up + alert)');
+assertSameVal('up', $s2[0]['dir'], 'bar 8200 up');
+assertSameVal('alert', $s2[1]['dir'], 'bar 8200 alert');
+$s1 = IndicatorSignals::extractBarSignals($res, 4600);
+assertSameVal(1, count($s1), 'bar 4600 deduped label + shape');
+assertSameVal('down', $s1[0]['dir'], 'bar 4600 down');
+$msg = IndicatorSignals::formatTelegramMessage('BTCUSDT', '60', 'Nadaraya-Watson Envelope [LuxAlgo]', $s2[0], 59950.25, 8200);
+assertSameVal(true, str_contains($msg, 'BTCUSDT (H1)') && str_contains($msg, 'ВВЕРХ (▲)') && str_contains($msg, '59 950.25'), 'formatTelegramMessage');
+$subs = IndicatorSignals::collectUserIndicators([
+    'panes' => [
+        ['category' => 'linear', 'symbol' => 'BTCUSDT', 'tf' => '60', 'indicators' => [
+            ['type' => 'rsi'],
+            ['type' => 'mql', 'scriptId' => 13, 'name' => 'NWE', 'visible' => true, 'params' => ['h' => 8]],
+            ['type' => 'mql', 'scriptId' => 12, 'name' => 'Hidden', 'visible' => false, 'params' => []],
+        ]],
+        ['category' => 'linear', 'symbol' => 'BTCUSDT', 'tf' => '60', 'indicators' => [
+            ['type' => 'mql', 'scriptId' => 13, 'name' => 'NWE dup', 'visible' => true, 'params' => ['h' => 8]],
+        ]],
+    ],
+]);
+assertSameVal(1, count($subs), 'collectUserIndicators dedupes and filters hidden');
+echo "OK IndicatorSignals\n";
 
 echo "ALL PHP SMOKE TESTS PASSED\n";

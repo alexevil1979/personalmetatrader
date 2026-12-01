@@ -329,7 +329,10 @@ final class Market
                 $st->execute($endSec !== null ? [$sid, $tf, $endSec * 1000] : [$sid, $tf]);
                 $rows = $st->fetchAll();
                 if ($rows) {
-                    return self::format(array_reverse($rows));
+                    $hasTarget = $endSec === null || $step === 0 || (int) $rows[0]['open_time'] >= ($endSec * 1000 - $step + 1000);
+                    if ($hasTarget) {
+                        return self::format(array_reverse($rows));
+                    }
                 }
             }
         }

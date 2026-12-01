@@ -332,8 +332,9 @@ final class Api
                     $tok = isset($b['telegram_token']) ? trim((string) $b['telegram_token']) : '';
                     $chat = isset($b['telegram_chat']) ? trim((string) $b['telegram_chat']) : '';
                     $proxy = isset($b['tg_proxy']) ? trim((string) $b['tg_proxy']) : '';
-                    if ($tok === '__KEEP__' || $proxy === '__KEEP__') {
-                        $st = $pdo->prepare('SELECT telegram_token, tg_proxy FROM user_notify WHERE user_id=?');
+                    $hasInd = array_key_exists('indicator_signals', $b);
+                    if ($tok === '__KEEP__' || $proxy === '__KEEP__' || !$hasInd) {
+                        $st = $pdo->prepare('SELECT telegram_token, tg_proxy, indicator_signals FROM user_notify WHERE user_id=?');
                         $st->execute([$uid]);
                         $cur = $st->fetch() ?: [];
                         if ($tok === '__KEEP__') {
@@ -342,6 +343,9 @@ final class Api
                         if ($proxy === '__KEEP__') {
                             $proxy = Crypto::decrypt($cur['tg_proxy'] ?? null);
                         }
+                        $indSig = $hasInd ? (!empty($b['indicator_signals']) ? 1 : 0) : (int) ($cur['indicator_signals'] ?? 0);
+                    } else {
+                        $indSig = !empty($b['indicator_signals']) ? 1 : 0;
                     }
                     if (mb_strlen($tok) > 128 || mb_strlen($chat) > 64 || mb_strlen($proxy) > 255) {
                         self::out(['error' => 'too long'], 400);
@@ -353,14 +357,14 @@ final class Api
                     }
                     $encTok = $tok !== '' ? Crypto::encrypt($tok) : null;
                     $encProxy = $proxy !== '' ? Crypto::encrypt($proxy) : null;
-                    $pdo->prepare('INSERT INTO user_notify (user_id, telegram_token, telegram_chat, tg_proxy) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE telegram_token=VALUES(telegram_token), telegram_chat=VALUES(telegram_chat), tg_proxy=VALUES(tg_proxy)')
-                        ->execute([$uid, $encTok, $chat !== '' ? $chat : null, $encProxy]);
+                    $pdo->prepare('INSERT INTO user_notify (user_id, telegram_token, telegram_chat, tg_proxy, indicator_signals) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE telegram_token=VALUES(telegram_token), telegram_chat=VALUES(telegram_chat), tg_proxy=VALUES(tg_proxy), indicator_signals=VALUES(indicator_signals)')
+                        ->execute([$uid, $encTok, $chat !== '' ? $chat : null, $encProxy, $indSig]);
                     self::out(['ok' => true]);
                     return;
                 }
-                $st = $pdo->prepare('SELECT telegram_token, telegram_chat, tg_proxy FROM user_notify WHERE user_id=?');
+                $st = $pdo->prepare('SELECT telegram_token, telegram_chat, tg_proxy, indicator_signals FROM user_notify WHERE user_id=?');
                 $st->execute([$uid]);
-                $r = $st->fetch() ?: ['telegram_token' => null, 'telegram_chat' => null, 'tg_proxy' => null];
+                $r = $st->fetch() ?: ['telegram_token' => null, 'telegram_chat' => null, 'tg_proxy' => null, 'indicator_signals' => 0];
                 $tok = Crypto::decrypt($r['telegram_token'] ?? null);
                 $proxy = Crypto::decrypt($r['tg_proxy'] ?? null);
                 self::out([
@@ -369,6 +373,7 @@ final class Api
                     'telegram_chat' => $r['telegram_chat'],
                     'tg_proxy_set' => $proxy !== '',
                     'tg_proxy_mask' => Crypto::mask($proxy),
+                    'indicator_signals' => (bool) ($r['indicator_signals'] ?? false),
                 ]);
                 return;
             }

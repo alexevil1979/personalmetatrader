@@ -275,6 +275,7 @@
         $('#setTgProxy').value = '';
         $('#setTgProxy').placeholder = j.tg_proxy_set ? `Сохранён (${j.tg_proxy_mask})` : 'socks5://user:pass@host:1080';
         $('#setTgProxyState').textContent = j.tg_proxy_set ? 'зашифрован' : 'необязательно';
+        $('#setTgIndSignals').checked = !!j.indicator_signals;
       } catch { /* leave empty */ }
       try { showBybitState(await call('GET', 'exchange/bybit')); } catch { /* ignore */ }
     };
@@ -345,7 +346,14 @@
       telegram_token: tokEdited ? $('#setTgToken').value.trim() : '__KEEP__',
       telegram_chat: $('#setTgChat').value.trim(),
       tg_proxy: proxyEdited ? $('#setTgProxy').value.trim() : '__KEEP__',
+      indicator_signals: $('#setTgIndSignals').checked,
     });
+    $('#setTgIndSignals').onchange = async () => {
+      try {
+        await call('PUT', 'notify', null, notifyPayload());
+        say('Сигналы индикаторов в Telegram: ' + ($('#setTgIndSignals').checked ? 'включены' : 'выключены'), true);
+      } catch (e) { say(e.message); }
+    };
     $('#setTgGo').onclick = async () => {
       try {
         await call('PUT', 'notify', null, notifyPayload());

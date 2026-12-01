@@ -11,6 +11,7 @@ use PMT\Bybit\Market;
 use PMT\Core\Alerts;
 use PMT\Core\Crypto;
 use PMT\Core\Db;
+use PMT\Core\IndicatorSignals;
 use PMT\Core\Log;
 use PMT\Mql\Scripts;
 
@@ -237,12 +238,100 @@ function processAlerts(PDO $pdo): void
     }
 }
 
+function processIndicatorSignals(PDO $pdo): void
+{
+    static $lastRun = 0;
+    $now = time();
+    if ($now - $lastRun < 15) {
+        return;
+    }
+    $lastRun = $now;
+
+    $users = $pdo->query(
+        'SELECT n.user_id, s.settings
+         FROM user_notify n
+         JOIN user_settings s ON s.user_id = n.user_id
+         WHERE n.indicator_signals = 1'
+    )->fetchAll();
+    if (!$users) {
+        return;
+    }
+
+    $selState = $pdo->prepare('SELECT last_bar_time FROM indicator_signal_state WHERE user_id=? AND signal_key=?');
+    $upsertState = $pdo->prepare(
+        'INSERT INTO indicator_signal_state (user_id, signal_key, last_bar_time, last_signal) VALUES (?,?,?,?)
+         ON DUPLICATE KEY UPDATE last_bar_time=VALUES(last_bar_time), last_signal=VALUES(last_signal)'
+    );
+    $insLog = $pdo->prepare(
+        'INSERT INTO alert_logs (alert_id, user_id, category, symbol, trigger_price, message, channels_json) VALUES (NULL,?,?,?,?,?,?)'
+    );
+
+    foreach ($users as $u) {
+        $uid = (int) $u['user_id'];
+        $settings = json_decode((string) $u['settings'], true);
+        if (!is_array($settings)) {
+            continue;
+        }
+        $subs = IndicatorSignals::collectUserIndicators($settings);
+        foreach ($subs as $sub) {
+            $cat = $sub['category'];
+            $sym = $sub['symbol'];
+            $tf = $sub['tf'];
+            $step = Market::TF[$tf] ?? 0;
+            if ($step <= 0) {
+                continue;
+            }
+            $closedBarTime = intdiv($now - 10, $step) * $step - $step;
+            $selState->execute([$uid, $sub['key']]);
+            $prevBarTime = $selState->fetchColumn();
+            if ($prevBarTime === false) {
+                // Baseline cleanly on first enable so historical bars are not re-sent
+                $upsertState->execute([$uid, $sub['key'], $closedBarTime, null]);
+                continue;
+            }
+            if ((int) $prevBarTime >= $closedBarTime) {
+                continue;
+            }
+
+            try {
+                // Ensure the newly closed bar is cached before running script evaluation
+                Market::candles($cat, $sym, $tf, null, 5);
+                $res = Scripts::run($uid, $sub['scriptId'], $cat, $sym, $tf, $sub['params'], 1500, null, $closedBarTime);
+                $times = $res['times'] ?? [];
+                if (!($res['ok'] ?? false) || !$times || !in_array($closedBarTime, $times, true)) {
+                    continue; // Wait for candle close propagation on Bybit before advancing state
+                }
+                $sigs = IndicatorSignals::extractBarSignals($res, $closedBarTime);
+                $lastSigText = $sigs ? implode(',', array_map(static fn($s) => $s['text'], $sigs)) : null;
+                $upsertState->execute([$uid, $sub['key'], $closedBarTime, $lastSigText !== null ? mb_substr($lastSigText, 0, 64) : null]);
+
+                if (!$sigs) {
+                    continue;
+                }
+                $barRows = Market::candles($cat, $sym, $tf, $closedBarTime * 1000, 1);
+                $closePx = ($barRows && (int) $barRows[0]['time'] === $closedBarTime) ? (float) $barRows[0]['close'] : null;
+
+                foreach ($sigs as $sig) {
+                    $tgMsg = IndicatorSignals::formatTelegramMessage($sym, $tf, $sub['name'], $sig, $closePx, $closedBarTime);
+                    $sent = tgSend($uid, $tgMsg);
+                    $shortMsg = "{$sub['name']} ({$tf}): " . ($sig['dir'] === 'up' ? '▲ ВВЕРХ' : ($sig['dir'] === 'down' ? '▼ ВНИЗ' : $sig['text']));
+                    $insLog->execute([$uid, $cat, $sym, $closePx ?? ($sig['price'] ?? null), $shortMsg, json_encode(['tg' => $sent, 'ui' => true])]);
+                    Log::write('notify', "indicator signal {$sym} {$tf} {$sub['name']}: {$sig['text']} (tg=" . ($sent ? '1' : '0') . ')', $uid);
+                }
+            } catch (Throwable $e) {
+                error_log("[pmt-monitor] indicator signal {$uid} {$sym} {$tf}: " . $e->getMessage());
+            }
+        }
+    }
+}
+
 echo '[' . date('c') . "] monitor started\n";
 while (true) {
     try {
         $pdo = Db::pdo();
         processLegacyLevels($pdo);
         processAlerts($pdo);
+        processIndicatorSignals($pdo);
     } catch (Throwable $e) {
         error_log('[pmt-monitor] ' . $e->getMessage());
     }

@@ -412,3 +412,17 @@ CREATE TABLE IF NOT EXISTS paper_trades (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
+-- migration: global toggle for automatic indicator signals -> Telegram
+ALTER TABLE user_notify ADD COLUMN indicator_signals TINYINT(1) NOT NULL DEFAULT 0;
+
+-- Deduplication state for closed-bar indicator signals per user
+CREATE TABLE IF NOT EXISTS indicator_signal_state (
+  user_id INT UNSIGNED NOT NULL,
+  signal_key VARCHAR(120) NOT NULL,
+  last_bar_time BIGINT UNSIGNED NOT NULL,
+  last_signal VARCHAR(64) NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, signal_key),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+
