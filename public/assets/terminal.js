@@ -622,12 +622,20 @@
       this.ind = []; this.cmpSeries = []; this.subPovs = []; this.candles = []; this.loading = false; this.exhausted = false; this.topic = null; this.replay = null; this.plusPrice = null;
       this.indHidden = false; this.legCollapsed = false; this.lastCrossTime = null;
       this.el = document.createElement('div'); this.el.className = 'pane';
-      this.el.innerHTML = '<div class="cv"></div><div class="watermark"></div><div class="ohlc"></div><div class="load"></div><div class="cnt hidden"></div><button class="plusbtn hidden" type="button" title="Действие на уровне цены">+</button><button class="pane-max" type="button" title="Развернуть / восстановить панель (Alt+Enter)">⤢</button><div class="qtrade hidden"><button class="qt-sell" type="button">SELL</button><input class="qt-qty" type="number" step="any" min="0.0001" value="0.01"><button class="qt-buy" type="button">BUY</button></div>';
+      this.el.innerHTML = '<div class="cv"></div><div class="watermark"></div><div class="ohlc"></div><div class="load"></div><div class="cnt hidden"></div><button class="plusbtn hidden" type="button" title="Действие на уровне цены">+</button><button class="pane-max" type="button" title="Развернуть / восстановить панель (Alt+Enter)">⤢</button><button class="goto-rt" type="button" title="Переместиться в начало (к текущим свечам)">⟫</button><div class="qtrade hidden"><button class="qt-sell" type="button">SELL</button><input class="qt-qty" type="number" step="any" min="0.0001" value="0.01"><button class="qt-buy" type="button">BUY</button></div>';
       host.appendChild(this.el);
       this.cv = this.el.querySelector('.cv'); this.wmEl = this.el.querySelector('.watermark');
       this.legend = this.el.querySelector('.ohlc'); this.loadEl = this.el.querySelector('.load');
       this.cntEl = this.el.querySelector('.cnt'); this.qtEl = this.el.querySelector('.qtrade');
       this.plusEl = this.el.querySelector('.plusbtn'); this.maxEl = this.el.querySelector('.pane-max');
+      this.rtEl = this.el.querySelector('.goto-rt');
+      this.rtEl.addEventListener('mousedown', (e) => e.stopPropagation());
+      this.rtEl.onclick = (e) => {
+        e.stopPropagation();
+        const idx = panes.indexOf(this); if (idx >= 0 && idx !== active) setActive(idx);
+        this.chart.timeScale().scrollToRealTime();
+        this.updateRtBtn();
+      };
       this.el.addEventListener('mouseleave', () => this.plusEl.classList.add('hidden'));
       this.maxEl.addEventListener('mousedown', (e) => e.stopPropagation());
       this.maxEl.onclick = (e) => { e.stopPropagation(); toggleMaxPane(this); };
@@ -662,6 +670,7 @@
       this.chart.subscribeCrosshairMove((p) => { this.cross(p); this.updatePlusBtn(p); syncCrosshairFrom(this, p); });
       this.chart.subscribeClick((p) => { if (window.PMTTrade && PMTTrade.isPickingReplay() && p && p.time) PMTTrade.pickReplayBar(this, p.time); });
       this.chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
+        this.updateRtBtn();
         if (r && r.from < 15) this.loadOlder();
         if (this.cfg.indicators.some((x) => x.type === 'vprofile' && x.visible !== false && (x.params.mode || 'visible') === 'visible')) {
           clearTimeout(this.vpT);
@@ -863,9 +872,21 @@
       this.plusEl.style.left = rightVis ? 'auto' : (Math.round(pw) + 4) + 'px';
       this.plusEl.classList.remove('hidden');
     }
+    updateRtBtn() {
+      if (!this.rtEl || !this.chart) return;
+      let rightVis = true, pw = 56, away = false;
+      try {
+        rightVis = this.chart.priceScale('right').options().visible !== false;
+        if (rightVis) pw = this.chart.priceScale('right').width() || pw;
+        away = this.chart.timeScale().scrollPosition() < -2;
+      } catch { /* fallback */ }
+      this.rtEl.style.right = (rightVis ? Math.round(pw) + 10 : 10) + 'px';
+      this.rtEl.classList.toggle('away', away);
+    }
     render() {
       if (this.wmEl) this.wmEl.textContent = `${this.cfg.symbol} · ${this.tfLabel()}`;
       this.updateQuickTrade();
+      this.updateRtBtn();
       if (this.cfg.type === 'baseline' && this.candles.length) {
         this.main.applyOptions({ baseValue: { type: 'price', price: this.candles[0].close } });
       }
@@ -1659,7 +1680,7 @@
       else if (a === 'auto') ps.applyOptions({ autoScale: true });
       else if (a === 'm0' || a === 'm1' || a === 'm2') ps.applyOptions({ mode: a === 'm0' ? LC.PriceScaleMode.Normal : a === 'm1' ? LC.PriceScaleMode.Logarithmic : LC.PriceScaleMode.Percentage });
       else if (a === 'l' || a === 'r') { ps.applyOptions({ visible: a === 'r' }); p.chart.priceScale('left').applyOptions({ visible: a === 'l' }); }
-      syncBottomScaleUi(); p.tickCountdown();
+      syncBottomScaleUi(); p.tickCountdown(); p.updateRtBtn();
       hideScaleMenu();
     };
     setTimeout(() => document.addEventListener('mousedown', scaleMenuOutside, true), 0);
