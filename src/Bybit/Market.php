@@ -125,8 +125,8 @@ final class Market
         }
     }
 
-    /** Batched multi-row INSERT ... ON DUPLICATE KEY UPDATE into market_candles. */
-    public static function upsertCandles(int $sid, string $tf, array $rows, int $closedLimit): int
+    /** Batched multi-row INSERT (optionally IGNORE or ON DUPLICATE KEY UPDATE) into market_candles with lock retry. */
+    public static function upsertCandles(int $sid, string $tf, array $rows, int $closedLimit, bool $ignoreDuplicates = false): int
     {
         $closed = [];
         foreach ($rows as $c) {
@@ -138,8 +138,8 @@ final class Market
             return 0;
         }
         $pdo = Db::pdo();
-        $pdo->beginTransaction();
-        foreach (array_chunk($closed, 500) as $chunk) {
+        $inserted = 0;
+        foreach (array_chunk($closed, 250) as $chunk) {
             $placeholders = [];
             $params = [];
             foreach ($chunk as $c) {
@@ -154,13 +154,33 @@ final class Market
                 $params[] = $c['volume'];
                 $params[] = $c['turnover'] ?? 0;
             }
-            $sql = 'INSERT INTO market_candles (symbol_id, tf, open_time, open, high, low, close, volume, turnover) VALUES '
+            $sql = ($ignoreDuplicates ? 'INSERT IGNORE' : 'INSERT')
+                . ' INTO market_candles (symbol_id, tf, open_time, open, high, low, close, volume, turnover) VALUES '
                 . implode(',', $placeholders)
-                . ' ON DUPLICATE KEY UPDATE open=VALUES(open), high=VALUES(high), low=VALUES(low), close=VALUES(close), volume=VALUES(volume), turnover=VALUES(turnover)';
-            $pdo->prepare($sql)->execute($params);
+                . ($ignoreDuplicates ? '' : ' ON DUPLICATE KEY UPDATE open=VALUES(open), high=VALUES(high), low=VALUES(low), close=VALUES(close), volume=VALUES(volume), turnover=VALUES(turnover)');
+            for ($try = 0; $try < 3; $try++) {
+                try {
+                    $pdo->beginTransaction();
+                    $st = $pdo->prepare($sql);
+                    $st->execute($params);
+                    $rc = $st->rowCount();
+                    $pdo->commit();
+                    $inserted += $ignoreDuplicates ? $rc : count($chunk);
+                    break;
+                } catch (\PDOException $e) {
+                    if ($pdo->inTransaction()) {
+                        $pdo->rollBack();
+                    }
+                    $retryable = $e->getCode() === '40001' || str_contains($e->getMessage(), '1205') || str_contains($e->getMessage(), 'Deadlock');
+                    if ($retryable && $try < 2) {
+                        usleep(250000 * ($try + 1));
+                        continue;
+                    }
+                    throw $e;
+                }
+            }
         }
-        $pdo->commit();
-        return count($closed);
+        return $inserted;
     }
 
     /** Earliest cached candle timestamp (UTC seconds) for (category, symbol, tf). */
@@ -301,9 +321,33 @@ final class Market
         }
         usort($rows, fn($a, $b) => $a['open_time'] <=> $b['open_time']);
 
-        // Persist only closed candles.
+        // Persist only closed candles. Use INSERT IGNORE on historical bars to avoid InnoDB lock contention.
         $closedLimit = $step > 0 ? $nowMs - $step : $nowMs - 31 * 86400000;
-        self::upsertCandles($sid, $tf, $rows, $closedLimit);
+        if ($endMs !== null) {
+            self::upsertCandles($sid, $tf, $rows, $closedLimit, true);
+        } else {
+            $older = count($rows) > 3 ? array_slice($rows, 0, -3) : [];
+            $tail = array_slice($rows, -3);
+            if ($older) {
+                self::upsertCandles($sid, $tf, $older, $closedLimit, true);
+            }
+            self::upsertCandles($sid, $tf, $tail, $closedLimit, false);
+            $maxClosedMs = 0;
+            foreach ($rows as $c) {
+                $ot = (int) $c['open_time'];
+                if ($ot <= $closedLimit && $ot > $maxClosedMs) {
+                    $maxClosedMs = $ot;
+                }
+            }
+            if ($maxClosedMs > 0) {
+                try {
+                    $pdo->prepare('UPDATE candle_sync_state SET latest_ms = GREATEST(COALESCE(latest_ms, 0), ?) WHERE symbol_id=? AND tf=? AND (latest_ms IS NULL OR latest_ms < ?)')
+                        ->execute([$maxClosedMs, $sid, $tf, $maxClosedMs]);
+                } catch (\Throwable) {
+                    // ignore pre-migration state
+                }
+            }
+        }
         return self::format($rows);
     }
 

@@ -178,27 +178,36 @@ final class HistorySync
         return $row ?: null;
     }
 
-    /** Refresh earliest_ms/latest_ms/bars_count for one (symbol_id, tf) directly from market_candles. */
-    public static function refreshState(PDO $pdo, int $sid, string $tf, bool $done, ?string $err = null): array
+    /** Refresh earliest_ms/latest_ms/bars_count for one (symbol_id, tf) via O(1) B-tree bounds. */
+    public static function refreshState(PDO $pdo, int $sid, string $tf, bool $done, ?string $err = null, int $added = 0): array
     {
-        $st = $pdo->prepare('SELECT MIN(open_time) mn, MAX(open_time) mx, COUNT(*) cnt FROM market_candles WHERE symbol_id=? AND tf=?');
-        $st->execute([$sid, $tf]);
-        $agg = $st->fetch() ?: ['mn' => null, 'mx' => null, 'cnt' => 0];
+        $stMin = $pdo->prepare('SELECT open_time FROM market_candles WHERE symbol_id=? AND tf=? ORDER BY open_time ASC LIMIT 1');
+        $stMin->execute([$sid, $tf]);
+        $mn = $stMin->fetchColumn();
+        $stMax = $pdo->prepare('SELECT open_time FROM market_candles WHERE symbol_id=? AND tf=? ORDER BY open_time DESC LIMIT 1');
+        $stMax->execute([$sid, $tf]);
+        $mx = $stMax->fetchColumn();
+
+        $mnVal = ($mn !== false && $mn !== null) ? (int) $mn : null;
+        $mxVal = ($mx !== false && $mx !== null) ? (int) $mx : null;
         $pdo->prepare(
-            'UPDATE candle_sync_state SET earliest_ms=?, latest_ms=?, bars_count=?, backfill_done=?, last_error=? WHERE symbol_id=? AND tf=?'
+            'UPDATE candle_sync_state SET earliest_ms=?, latest_ms=?, bars_count = bars_count + ?, backfill_done=?, last_error=? WHERE symbol_id=? AND tf=?'
         )->execute([
-            $agg['mn'] !== null ? (int) $agg['mn'] : null,
-            $agg['mx'] !== null ? (int) $agg['mx'] : null,
-            (int) $agg['cnt'],
+            $mnVal,
+            $mxVal,
+            max(0, $added),
             $done ? 1 : 0,
             $err !== null ? substr($err, 0, 255) : null,
             $sid,
             $tf,
         ]);
+        $stCnt = $pdo->prepare('SELECT bars_count FROM candle_sync_state WHERE symbol_id=? AND tf=?');
+        $stCnt->execute([$sid, $tf]);
+        $cnt = (int) ($stCnt->fetchColumn() ?: 0);
         return [
-            'earliest_ms' => $agg['mn'] !== null ? (int) $agg['mn'] : null,
-            'latest_ms' => $agg['mx'] !== null ? (int) $agg['mx'] : null,
-            'bars_count' => (int) $agg['cnt'],
+            'earliest_ms' => $mnVal,
+            'latest_ms' => $mxVal,
+            'bars_count' => $cnt,
             'backfill_done' => $done,
         ];
     }
@@ -262,7 +271,7 @@ final class HistorySync
                     break;
                 }
                 $fetched += count($rows);
-                $saved += Market::upsertCandles($sid, $tf, $rows, $closedLimit);
+                $saved += Market::upsertCandles($sid, $tf, $rows, $closedLimit, true);
 
                 $nextEnd = $minT - 1;
                 if ($cursorEnd !== null && $nextEnd >= $cursorEnd) {
@@ -277,10 +286,10 @@ final class HistorySync
                     usleep($delayMs * 1000);
                 }
             }
-            $state = self::refreshState($pdo, $sid, $tf, $done, null);
+            $state = self::refreshState($pdo, $sid, $tf, $done, null, $saved);
             return ['ok' => true, 'symbol' => $sym, 'category' => $cat, 'tf' => $tf, 'pages' => $pages, 'fetched' => $fetched, 'saved' => $saved] + $state;
         } catch (\Throwable $e) {
-            $state = self::refreshState($pdo, $sid, $tf, false, $e->getMessage());
+            $state = self::refreshState($pdo, $sid, $tf, false, $e->getMessage(), $saved);
             return ['ok' => false, 'symbol' => $sym, 'category' => $cat, 'tf' => $tf, 'error' => $e->getMessage(), 'pages' => $pages, 'fetched' => $fetched, 'saved' => $saved] + $state;
         }
     }
@@ -310,7 +319,7 @@ final class HistorySync
             }
             try {
                 Market::candles((string) $row['category'], (string) $row['symbol'], $tf, null, 200);
-                self::refreshState($pdo, (int) $row['symbol_id'], $tf, true, null);
+                self::refreshState($pdo, (int) $row['symbol_id'], $tf, true, null, 0);
                 $updated++;
                 if ($delayMs > 0) {
                     usleep($delayMs * 1000);
