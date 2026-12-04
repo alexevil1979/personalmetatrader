@@ -8,11 +8,16 @@ use PMT\Bybit\Market;
 /** Extracts closed-bar triangle & alert signals from Pine/MQL results and collects active chart indicators. */
 final class IndicatorSignals
 {
-    private const TF_LABELS = [
+    public const TF_LABELS = [
         '1' => 'M1', '3' => 'M3', '5' => 'M5', '15' => 'M15', '30' => 'M30',
         '60' => 'H1', '120' => 'H2', '240' => 'H4', '360' => 'H6', '720' => 'H12',
         'D' => 'D1', 'W' => 'W1', 'M' => 'MN',
     ];
+
+    public static function tfLabel(string $tf): string
+    {
+        return self::TF_LABELS[$tf] ?? $tf;
+    }
 
     /**
      * Collect unique visible custom scripts (`type === 'mql'`) configured across a user's panes.
@@ -153,7 +158,7 @@ final class IndicatorSignals
 
     public static function formatTelegramMessage(string $symbol, string $tf, string $indicatorName, array $sig, ?float $closePrice, int $barTime): string
     {
-        $tfLbl = self::TF_LABELS[$tf] ?? $tf;
+        $tfLbl = self::tfLabel($tf);
         $dir = (string) ($sig['dir'] ?? '');
         $icon = $dir === 'up' ? '🟢 ▲' : ($dir === 'down' ? '🔴 ▼' : '🔔');
         $note = trim((string) ($sig['note'] ?? ''));

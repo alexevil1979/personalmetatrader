@@ -180,6 +180,9 @@ $subs = IndicatorSignals::collectUserIndicators([
     ],
 ]);
 assertSameVal(1, count($subs), 'collectUserIndicators dedupes and filters hidden');
+assertSameVal('M5', IndicatorSignals::tfLabel('5'), 'tfLabel M5');
+assertSameVal('H1', IndicatorSignals::tfLabel('60'), 'tfLabel H1');
+assertSameVal('D1', IndicatorSignals::tfLabel('D'), 'tfLabel D1');
 echo "OK IndicatorSignals\n";
 
 echo "ALL PHP SMOKE TESTS PASSED\n";

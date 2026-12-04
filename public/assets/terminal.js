@@ -422,9 +422,9 @@
   }
   function applyServiceObjects(p) {
     const t = p.candles.length ? p.candles[p.candles.length - 1].time : Math.floor(Date.now() / 1000);
-    const sv = [], lv = p.levelsData;
-    if (lv && lv.upper !== null && lv.upper !== undefined) sv.push({ id: LVL_UP, type: 'levelup', pts: [{ t, p: lv.upper }], style: { text: '⇑' } });
-    if (lv && lv.lower !== null && lv.lower !== undefined) sv.push({ id: LVL_DN, type: 'leveldn', pts: [{ t, p: lv.lower }], style: { text: '⇓' } });
+    const sv = [], lv = p.levelsData, tfLbl = p.tfLabel();
+    if (lv && lv.upper !== null && lv.upper !== undefined) sv.push({ id: LVL_UP, type: 'levelup', pts: [{ t, p: lv.upper }], style: { text: '⇑ ' + tfLbl } });
+    if (lv && lv.lower !== null && lv.lower !== undefined) sv.push({ id: LVL_DN, type: 'leveldn', pts: [{ t, p: lv.lower }], style: { text: '⇓ ' + tfLbl } });
     for (const a of allAlerts) {
       if (a.status !== 'active' || a.category !== p.cfg.category || a.symbol !== p.cfg.symbol || a.target_price === null) continue;
       if (!['price_above', 'price_below', 'price_cross', 'channel_enter', 'channel_exit'].includes(a.condition_type)) continue;
@@ -434,17 +434,35 @@
     p.dw.setService(sv);
   }
   async function loadLevels(p) {
-    const cat = p.cfg.category, sym = p.cfg.symbol;
+    const cat = p.cfg.category, sym = p.cfg.symbol, tf = p.cfg.tf;
     try {
-      const j = await call('GET', 'levels', { category: cat, symbol: sym });
-      if (!panes.includes(p) || p.cfg.category !== cat || p.cfg.symbol !== sym) return;
+      const j = await call('GET', 'levels', { category: cat, symbol: sym, tf });
+      if (!panes.includes(p) || p.cfg.category !== cat || p.cfg.symbol !== sym || p.cfg.tf !== tf) return;
       if (j && j.levels !== undefined) { p.levelsData = j.levels; applyServiceObjects(p); }
     } catch { /* offline */ }
   }
-  function applyLevels(p, lv) { p.levelsData = lv; applyServiceObjects(p); }
-  function saveLevels(p) {
-    const up = p.dw.service.find((x) => x.id === LVL_UP), lo = p.dw.service.find((x) => x.id === LVL_DN);
-    return call('PUT', 'levels', { category: p.cfg.category, symbol: p.cfg.symbol }, { upper: up ? up.pts[0].p : null, lower: lo ? lo.pts[0].p : null }).catch(() => {});
+  function applyLevels(p, lv) {
+    p.levelsData = lv;
+    applyServiceObjects(p);
+    panes.forEach((x) => {
+      if (x !== p && x.cfg.category === p.cfg.category && x.cfg.symbol === p.cfg.symbol && x.cfg.tf === p.cfg.tf) {
+        x.levelsData = lv ? { ...lv } : null;
+        applyServiceObjects(x);
+      }
+    });
+  }
+  function saveLevels(p, explicitLv) {
+    let lv = explicitLv;
+    if (lv === undefined) {
+      const up = p.dw.service.find((x) => x.id === LVL_UP), lo = p.dw.service.find((x) => x.id === LVL_DN);
+      const u = up ? up.pts[0].p : null, l = lo ? lo.pts[0].p : null;
+      lv = (u !== null || l !== null) ? { upper: u, lower: l } : null;
+    }
+    applyLevels(p, lv);
+    return call('PUT', 'levels', { category: p.cfg.category, symbol: p.cfg.symbol, tf: p.cfg.tf }, {
+      upper: lv && lv.upper !== null && lv.upper !== undefined ? lv.upper : null,
+      lower: lv && lv.lower !== null && lv.lower !== undefined ? lv.lower : null,
+    }).catch(() => {});
   }
   const COND_TXT = { price_above: 'Выше', price_below: 'Ниже', price_cross: 'Пересечение', channel_enter: 'Вход в канал', channel_exit: 'Выход из канала', pct_change: 'Изм. %', pine_script: 'Pine-скрипт' };
   async function refreshAlerts(initLogId) {
@@ -1002,12 +1020,13 @@
     async load() {
       this.replay = null;
       this.unsubscribe(); this.dw.setKey(this.cfg.category + ':' + this.cfg.symbol); this.candles = []; this.exhausted = false; this.loadEl.textContent = 'загрузка…';
+      this.levelsData = null; applyServiceObjects(this);
       loadLevels(this);
       const token = this.token = (this.token || 0) + 1;
       try {
         const d = await api('candles', { category: this.cfg.category, symbol: this.cfg.symbol, tf: this.cfg.tf, limit: PAGE });
         if (token !== this.token) return;
-        this.candles = d; this.render(); this.syncCompares(); this.chart.timeScale().scrollToRealTime();
+        this.candles = d; this.render(); applyServiceObjects(this); this.syncCompares(); this.chart.timeScale().scrollToRealTime();
         this.loadEl.textContent = '';
       } catch (e) { this.loadEl.textContent = 'ошибка: ' + e.message; }
       this.subscribe();
@@ -1446,14 +1465,17 @@
   };
   function openPlusPriceMenu(p, price, x, y) {
     hidePlusMenu();
+    const tfLbl = p.tfLabel();
     const m = document.createElement('div');
     m.className = 'ctxmenu';
     m.innerHTML = `<div class="mi" data-pa="alert">🔔 Алерт на ${price}</div>`
+      + `<div class="mi" data-pa="lvlup">⇑ Верхний уровень (${tfLbl}) на ${price}</div>`
+      + `<div class="mi" data-pa="lvldn">⇓ Нижний уровень (${tfLbl}) на ${price}</div>`
       + `<div class="mi" data-pa="buy">📈 Купить Limit/Stop на ${price}</div>`
       + `<div class="mi" data-pa="sell">📉 Продать Limit/Stop на ${price}</div>`
       + `<div class="mi" data-pa="hline">─ Горизонтальная линия на ${price}</div>`;
     m.style.left = Math.min(x, window.innerWidth - 220) + 'px';
-    m.style.top = Math.min(y, window.innerHeight - 160) + 'px';
+    m.style.top = Math.min(y, window.innerHeight - 230) + 'px';
     document.body.appendChild(m);
     plusMenu = m;
     setTimeout(() => document.addEventListener('mousedown', plusMenuOutside, true), 0);
@@ -1463,6 +1485,15 @@
       const act = it.dataset.pa;
       hidePlusMenu();
       if (act === 'alert') openAlertModal({ category: p.cfg.category, symbol: p.cfg.symbol, tf: p.cfg.tf, price });
+      else if (act === 'lvlup') {
+        const cur = p.levelsData || {};
+        saveLevels(p, { upper: price, lower: cur.lower ?? null });
+        PMTUx.toast(`Верхний уровень ${tfLbl}: ${price}`, 'ok');
+      } else if (act === 'lvldn') {
+        const cur = p.levelsData || {};
+        saveLevels(p, { upper: cur.upper ?? null, lower: price });
+        PMTUx.toast(`Нижний уровень ${tfLbl}: ${price}`, 'ok');
+      }
       else if (act === 'buy' || act === 'sell') PMTTrade.quickOrderAt(p.cfg.category, p.cfg.symbol, act, price);
       else if (act === 'hline') {
         const t = p.candles.length ? p.candles[p.candles.length - 1].time : Math.floor(Date.now() / 1000);
@@ -1965,7 +1996,10 @@
       if (o.id <= -1000 && o.id > -10000) {
         const aid = -1000 - o.id;
         call('PUT', 'alerts/' + aid, null, { target_price: price }).then(() => { refreshAlerts(false); PMTUx.toast('Цена алерта обновлена: ' + price, 'ok'); }).catch(() => {});
-      } else saveLevels(p);
+      } else {
+        o.pts[0].p = price;
+        saveLevels(p);
+      }
     },
     onServiceRemove: (dw, o) => {
       const p = panes.find((x) => x.dw === dw); if (!p || !o) return;
@@ -2013,7 +2047,7 @@
     $('#objProps').classList.toggle('hidden', isSvc);
     $('#objLock').classList.toggle('hidden', isSvc);
     $('#objClone').classList.toggle('hidden', isSvc);
-    $('#objColor').disabled = $('#objWidth').disabled = $('#objDash').disabled = $('#objAlpha').disabled = locked;
+    $('#objColor').disabled = $('#objWidth').disabled = $('#objDash').disabled = $('#objAlpha').disabled = locked || isSvc;
   }
   let dpTarget = null, dpWired = false;
   function openDrawingProps(p, o) {
@@ -3093,13 +3127,33 @@ if showLabels and ta.crossunder(close, ma)
       applyToPanes({ category: cat, symbol: sym });
     };
     $('#btnLevels').onclick = async () => {
-      const p = panes[active], c = p.cfg;
+      const p = panes[active]; if (!p) return;
+      const c = p.cfg;
       const t = tickers[c.symbol] ? parseFloat(tickers[c.symbol].last) : (p.candles.length ? p.candles[p.candles.length - 1].close : 0);
-      if (!t) return;
-      const prec = p.precision(), up = +(t * 1.01).toFixed(prec), lo = +(t * 0.99).toFixed(prec);
-      await saveLevels({ cfg: c, dw: { service: [{ id: LVL_UP, pts: [{ p: up }] }, { id: LVL_DN, pts: [{ p: lo }] }] } }).catch(() => {});
-      applyLevels(p, { upper: up, lower: lo });
-      PMTUx.toast('Уровни установлены (±1%)', 'ok');
+      if (!t || !Number.isFinite(t)) return;
+      let upOff = 0, loOff = 0;
+      try {
+        const rightVis = p.chart.priceScale('right').options().visible !== false;
+        const vr = p.chart.priceScale(rightVis ? 'right' : 'left').getVisibleRange();
+        if (vr && Number.isFinite(vr.from) && Number.isFinite(vr.to) && vr.to > vr.from && t > vr.from && t < vr.to) {
+          const span = vr.to - vr.from;
+          upOff = Math.min(span * 0.22, Math.max(span * 0.08, (vr.to - t) * 0.65));
+          loOff = Math.min(span * 0.22, Math.max(span * 0.08, (t - vr.from) * 0.65));
+        }
+      } catch { /* ignore */ }
+      if (!upOff || !loOff) {
+        const tail = p.candles.slice(-60);
+        let hi = -Infinity, loB = Infinity;
+        tail.forEach((k) => { if (k.high > hi) hi = k.high; if (k.low < loB) loB = k.low; });
+        const d = (Number.isFinite(loB) && hi > loB) ? (hi - loB) * 0.25 : t * 0.01;
+        upOff = d; loOff = d;
+      }
+      const prec = p.precision(), stepPx = Math.pow(10, -prec);
+      let up = +(t + upOff).toFixed(prec), lo = +(t - loOff).toFixed(prec);
+      if (up <= t) up = +(t + stepPx).toFixed(prec);
+      if (lo >= t) lo = Math.max(stepPx, +(t - stepPx).toFixed(prec));
+      await saveLevels(p, { upper: up, lower: lo });
+      PMTUx.toast(`Уровни ${p.tfLabel()} установлены: ⇑ ${up} / ⇓ ${lo}`, 'ok');
     };
     $('#tz').value = state.tz; $('#tz').onchange = (e) => { state.tz = e.target.value; panes.forEach((p) => p.applyTheme()); save(); };
     $('#theme').value = state.theme; $('#theme').onchange = (e) => { state.theme = e.target.value; applyPageTheme(state.theme); panes.forEach((p) => p.applyTheme()); save(); };

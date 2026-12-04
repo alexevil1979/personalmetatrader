@@ -279,18 +279,19 @@ CREATE TABLE IF NOT EXISTS user_notify (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
--- Alert levels: one pair per user+market+symbol, monitored server-side even with the browser closed.
+-- Alert levels: one pair per user+market+symbol+tf, monitored server-side even with the browser closed.
 CREATE TABLE IF NOT EXISTS price_levels (
   id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id INT UNSIGNED NOT NULL,
   category VARCHAR(16) NOT NULL,
   symbol VARCHAR(32) NOT NULL,
+  tf VARCHAR(8) NOT NULL DEFAULT '60',
   upper_price DOUBLE NULL,
   lower_price DOUBLE NULL,
   zone ENUM('inside','above','below') NOT NULL DEFAULT 'inside',
   notified_at DATETIME NULL,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-  UNIQUE KEY uq_levels (user_id, category, symbol),
+  UNIQUE KEY uq_levels (user_id, category, symbol, tf),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -425,4 +426,11 @@ CREATE TABLE IF NOT EXISTS indicator_signal_state (
   PRIMARY KEY (user_id, signal_key),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- migration: scope signal price_levels independently per timeframe
+ALTER TABLE price_levels
+  ADD COLUMN tf VARCHAR(8) NOT NULL DEFAULT '60' AFTER symbol,
+  ADD UNIQUE KEY uq_levels_tf (user_id, category, symbol, tf),
+  DROP INDEX uq_levels,
+  RENAME INDEX uq_levels_tf TO uq_levels;
 

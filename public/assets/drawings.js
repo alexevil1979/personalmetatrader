@@ -47,7 +47,13 @@
 
   function geom(o, E) {
     const P = o.pts.map((p) => ({ x: E.X(p.t), y: E.Y(p.p) }));
-    if (P.some((q) => q.x === null || q.y === null || Number.isNaN(q.x) || Number.isNaN(q.y))) return null;
+    const isHoriz = ['hline', 'levelup', 'leveldn', 'alertline', 'tradeline'].includes(o.type);
+    if (isHoriz) {
+      if (!P.length || P[0].y === null || Number.isNaN(P[0].y)) return null;
+      if (P[0].x === null || Number.isNaN(P[0].x)) P[0].x = E.W / 2;
+    } else if (P.some((q) => q.x === null || q.y === null || Number.isNaN(q.x) || Number.isNaN(q.y))) {
+      return null;
+    }
     const [a, b, c] = P, { W, H } = E, L = [], F = [], T = [];
     const st = o.style || {};
     switch (o.type) {

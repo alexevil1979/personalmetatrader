@@ -44,7 +44,7 @@ function fmt(float|string|null $v): string
 
 function processLegacyLevels(PDO $pdo): void
 {
-    $rows = $pdo->query('SELECT id, user_id, category, symbol, upper_price, lower_price, zone FROM price_levels WHERE upper_price IS NOT NULL OR lower_price IS NOT NULL')->fetchAll();
+    $rows = $pdo->query('SELECT id, user_id, category, symbol, tf, upper_price, lower_price, zone FROM price_levels WHERE upper_price IS NOT NULL OR lower_price IS NOT NULL')->fetchAll();
     $byCat = [];
     foreach ($rows as $r) {
         $byCat[$r['category']][] = $r;
@@ -77,14 +77,15 @@ function processLegacyLevels(PDO $pdo): void
             if ($zone === 'inside') {
                 continue;
             }
+            $tfLbl = IndicatorSignals::tfLabel((string) ($r['tf'] ?? '60'));
             $dir = $zone === 'above'
                 ? "вышел ВЫШЕ верхнего уровня {$up} (last " . fmt($last) . ')'
                 : "ушел НИЖЕ нижнего уровня {$lo} (last " . fmt($last) . ')';
-            $msg = "🚨 {$r['symbol']}: цена " . fmt($last) . ($zone === 'above' ? ' выше' : ' ниже') . ' уровня ' . fmt($zone === 'above' ? $up : $lo);
+            $msg = "🚨 {$r['symbol']} ({$tfLbl}): цена " . fmt($last) . ($zone === 'above' ? ' выше' : ' ниже') . ' уровня ' . fmt($zone === 'above' ? $up : $lo);
             if (tgSend((int) $r['user_id'], $msg)) {
-                Log::write('notify', "level breakout sent: {$r['symbol']} $dir", (int) $r['user_id']);
+                Log::write('notify', "level breakout sent: {$r['symbol']} ({$tfLbl}) $dir", (int) $r['user_id']);
             } else {
-                Log::write('notify', "level breakout NOT sent: {$r['symbol']} $dir", (int) $r['user_id'], [], 'warn');
+                Log::write('notify', "level breakout NOT sent: {$r['symbol']} ({$tfLbl}) $dir", (int) $r['user_id'], [], 'warn');
             }
         }
     }

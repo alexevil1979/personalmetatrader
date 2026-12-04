@@ -388,21 +388,23 @@ final class Api
                 $sym = Market::checkSymbol($_GET['symbol'] ?? '');
                 if ($method === 'PUT') {
                     $b = self::body(2000);
+                    $tf = Market::checkTf((string) ($_GET['tf'] ?? ($b['tf'] ?? '60')));
                     $up = isset($b['upper']) && is_numeric($b['upper']) ? (float) $b['upper'] : null;
                     $lo = isset($b['lower']) && is_numeric($b['lower']) ? (float) $b['lower'] : null;
                     if ($up === null && $lo === null) {
-                        $pdo->prepare('DELETE FROM price_levels WHERE user_id=? AND category=? AND symbol=?')->execute([$uid, $cat, $sym]);
+                        $pdo->prepare('DELETE FROM price_levels WHERE user_id=? AND category=? AND symbol=? AND tf=?')->execute([$uid, $cat, $sym, $tf]);
                     } else {
                         // zone resets: the monitor re-arms after the levels are moved or re-set
-                        $pdo->prepare('INSERT INTO price_levels (user_id, category, symbol, upper_price, lower_price, zone) VALUES (?,?,?,?,?, "inside") ON DUPLICATE KEY UPDATE upper_price=VALUES(upper_price), lower_price=VALUES(lower_price), zone="inside", notified_at=NULL')->execute([$uid, $cat, $sym, $up, $lo]);
+                        $pdo->prepare('INSERT INTO price_levels (user_id, category, symbol, tf, upper_price, lower_price, zone) VALUES (?,?,?,?,?,?, "inside") ON DUPLICATE KEY UPDATE upper_price=VALUES(upper_price), lower_price=VALUES(lower_price), zone="inside", notified_at=NULL')->execute([$uid, $cat, $sym, $tf, $up, $lo]);
                     }
                     self::out(['ok' => true]);
                     return;
                 }
-                $st = $pdo->prepare('SELECT upper_price, lower_price, zone FROM price_levels WHERE user_id=? AND category=? AND symbol=?');
-                $st->execute([$uid, $cat, $sym]);
+                $tf = Market::checkTf((string) ($_GET['tf'] ?? '60'));
+                $st = $pdo->prepare('SELECT upper_price, lower_price, zone FROM price_levels WHERE user_id=? AND category=? AND symbol=? AND tf=?');
+                $st->execute([$uid, $cat, $sym, $tf]);
                 $r = $st->fetch();
-                self::out(['levels' => $r ? ['upper' => $r['upper_price'] !== null ? (float) $r['upper_price'] : null, 'lower' => $r['lower_price'] !== null ? (float) $r['lower_price'] : null, 'zone' => $r['zone']] : null]);
+                self::out(['levels' => $r ? ['upper' => $r['upper_price'] !== null ? (float) $r['upper_price'] : null, 'lower' => $r['lower_price'] !== null ? (float) $r['lower_price'] : null, 'zone' => $r['zone'], 'tf' => $tf] : null]);
                 return;
             }
             case '/api/symbols':
