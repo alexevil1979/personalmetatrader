@@ -28,7 +28,8 @@ if not na(ma)
             armedDown := true
             dnCount := 0
         if armedDown
-            dnCount := (not onlyDirCandles or close < open) ? dnCount + 1 : 0
+            if not onlyDirCandles or close < open
+                dnCount := dnCount + 1
             if dnCount >= confirmBars
                 label.new(bar_index, high, "▼", style=label.style_label_down, color=color.red, textcolor=color.white, yloc=yloc.abovebar)
                 side := -1
@@ -43,7 +44,8 @@ if not na(ma)
             armedUp := true
             upCount := 0
         if armedUp
-            upCount := (not onlyDirCandles or close > open) ? upCount + 1 : 0
+            if not onlyDirCandles or close > open
+                upCount := upCount + 1
             if upCount >= confirmBars
                 label.new(bar_index, low, "▲", style=label.style_label_up, color=color.green, textcolor=color.white, yloc=yloc.belowbar)
                 side := 1

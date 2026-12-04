@@ -92,11 +92,13 @@ const customBars = [
   [147, 148, 109, 110], // 25: single-bar dip below MA (bearish, dnCount=1)
   [111, 151, 110, 150], // 26: recovery above MA -> resets armedDown, no signal
   [149, 150, 114, 115], // 27: cross down #1 below MA (bearish, dnCount=1)
-  [115, 116, 104, 105], // 28: confirm down #2 below MA (bearish) -> ▼ expected here
-  [105, 106, 99, 100],  // 29: 3rd bearish bar -> no duplicate ▼
-  [101, 146, 100, 145], // 30: cross up #1 above MA (bullish, upCount=1)
-  [145, 156, 144, 155], // 31: confirm up #2 above MA (bullish) -> ▲ expected here
-  [155, 161, 154, 160], // 32: 3rd bullish bar -> no duplicate ▲
+  [115, 120, 114, 119], // 28: bullish pullback staying below MA -> dnCount stays 1 (not reset)
+  [119, 120, 104, 105], // 29: 2nd bearish close below MA -> ▼ expected here
+  [105, 106, 99, 100],  // 30: 3rd bearish bar -> no duplicate ▼
+  [101, 146, 100, 145], // 31: cross up #1 above MA (bullish, upCount=1)
+  [145, 146, 141, 142], // 32: bearish pullback staying above MA -> upCount stays 1 (not reset)
+  [142, 156, 141, 155], // 33: 2nd bullish close above MA -> ▲ expected here
+  [155, 161, 154, 160], // 34: 3rd bullish bar -> no duplicate ▲
 ];
 customBars.forEach(([o, h, l, c], k) => {
   ma2Candles.push({ time: baseT + (25 + k) * 300, open: o, high: h, low: l, close: c, volume: 100 });
@@ -105,11 +107,11 @@ const rMa2 = run({ source: ma2Code, candles: ma2Candles, inputs: {}, symbol: 'BT
 assert.ok(rMa2.ok, 'ma_cross_2bar sample failed: ' + rMa2.error);
 assert.strictEqual(rMa2.labels.length, 2, `Expected exactly 2 signals (1 ▼, 1 ▲), got ${rMa2.labels.length}: ${JSON.stringify(rMa2.labels)}`);
 assert.strictEqual(rMa2.labels[0].text, '▼', 'First signal must be ▼');
-assert.strictEqual(rMa2.labels[0].x, 28, '▼ must fire on 2nd confirming bar below MA (#28)');
-assert.strictEqual(rMa2.times[rMa2.labels[0].x], ma2Candles[28].time, '▼ timestamp must match bar #28');
+assert.strictEqual(rMa2.labels[0].x, 29, '▼ must fire on 2nd bearish bar below MA (#29) even after opposite-color bar inside zone');
+assert.strictEqual(rMa2.times[rMa2.labels[0].x], ma2Candles[29].time, '▼ timestamp must match bar #29');
 assert.strictEqual(rMa2.labels[1].text, '▲', 'Second signal must be ▲');
-assert.strictEqual(rMa2.labels[1].x, 31, '▲ must fire on 2nd confirming bar above MA (#31)');
-assert.strictEqual(rMa2.times[rMa2.labels[1].x], ma2Candles[31].time, '▲ timestamp must match bar #31');
+assert.strictEqual(rMa2.labels[1].x, 33, '▲ must fire on 2nd bullish bar above MA (#33) even after opposite-color bar inside zone');
+assert.strictEqual(rMa2.times[rMa2.labels[1].x], ma2Candles[33].time, '▲ timestamp must match bar #33');
 
 console.log(`OK all 8 built-in Pine v5 templates executed cleanly (${keys.join(', ')})`);
 
