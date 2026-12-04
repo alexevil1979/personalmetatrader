@@ -430,7 +430,8 @@ CREATE TABLE IF NOT EXISTS indicator_signal_state (
 -- migration: scope signal price_levels independently per timeframe
 ALTER TABLE price_levels
   ADD COLUMN tf VARCHAR(8) NOT NULL DEFAULT '60' AFTER symbol,
-  ADD UNIQUE KEY uq_levels_tf (user_id, category, symbol, tf),
+  ADD UNIQUE KEY uq_levels_tf (user_id, category, symbol, tf);
+ALTER TABLE price_levels
   DROP INDEX uq_levels,
   RENAME INDEX uq_levels_tf TO uq_levels;
 
