@@ -1237,16 +1237,21 @@
       if (st.key !== this.mqlKey(inst)) this.runMql(inst, false);
       if (!res) return null;
       if (this.replay && res.times && res.times.length && this.candles.length && res.times[res.times.length - 1] > this.candles[this.candles.length - 1].time) return null;
+      const pine = res.info.lang === 'pine';
+      if (pine && res.shapes && res.shapes.length) {
+        for (const sh of res.shapes) {
+          const mt = res.times[sh.bar];
+          if (mt === undefined) continue;
+          const up = sh.location === 'abovebar' || sh.location === 'top';
+          markers.push({ time: mt, position: up ? 'aboveBar' : 'belowBar', shape: ({ triangleup: 'arrowUp', arrowup: 'arrowUp', labelup: 'arrowUp', flag: 'arrowUp', triangledown: 'arrowDown', arrowdown: 'arrowDown', labeldown: 'arrowDown', square: 'square' })[sh.style] || 'circle', color: sh.color, text: String(sh.text || '') });
+        }
+      }
       let it = this.ind.find((x) => x.inst === inst);
       if (it && !full) return sep ? 'sep' : null;
       const LC = LightweightCharts, pane = sep ? paneIdx + 1 : 0, times = res.times, n = times.length;
       const step = n > 1 ? times[n - 1] - times[n - 2] : 3600, tm = (i) => (i < n ? times[i] : times[n - 1] + (i - n + 1) * step);
       it = { inst, pane, series: {}, lv: [], out: null, mql: true, res }; this.ind.push(it);
-      const pine = res.info.lang === 'pine';
-      if (pine) {
-        if (!sep) this.pov.set(inst.uid, res);
-        (res.shapes || []).forEach((sh) => { const up = sh.location === 'abovebar' || sh.location === 'top'; markers.push({ time: res.times[sh.bar], position: up ? 'aboveBar' : 'belowBar', shape: ({ triangleup: 'arrowUp', arrowup: 'arrowUp', labelup: 'arrowUp', flag: 'arrowUp', triangledown: 'arrowDown', arrowdown: 'arrowDown', labeldown: 'arrowDown', square: 'square' })[sh.style] || 'circle', color: sh.color, text: String(sh.text || '') }); });
-      }
+      if (pine && !sep) this.pov.set(inst.uid, res);
       let firstSepS = null;
       res.plots.forEach((pl, k) => {
         if (pine) { pl = { ...pl, draw: ({ histogram: 'hist', columns: 'hist', circles: 'arrow', cross: 'arrow' })[pl.style] || 'line', shift: pl.offset || 0, style: 0 }; }
