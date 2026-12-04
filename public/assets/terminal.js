@@ -2637,12 +2637,79 @@ if showLabels and ta.crossunder(close, ma)
 
   // ---------- indicators catalog dialog & templates ----------
   const tplAll = () => store.get('tpl', {});
-  let indTab = 'all', userScriptsCache = null, icTarget = null;
+  let indTab = 'all', userScriptsCache = null, icTarget = null, icTimer = null;
   function readMqlControlVal(el) {
     const k = el.dataset.k;
     if (k === 'bool') return el.checked;
     if (k === 'string' || k === 'color') return el.value;
     return k === 'int' ? parseInt(el.value, 10) : parseFloat(el.value);
+  }
+  function hideIc() {
+    clearTimeout(icTimer);
+    icTimer = null;
+    $('#indCfgDlg').classList.add('hidden');
+    icTarget = null;
+  }
+  function cancelIc() {
+    clearTimeout(icTimer);
+    icTimer = null;
+    if (icTarget && icTarget.dirty) {
+      const { pane: p, uid, snap } = icTarget;
+      const inst = p && p.cfg.indicators.find((x) => x.uid === uid);
+      if (inst && snap) {
+        inst.params = JSON.parse(JSON.stringify(snap.params));
+        inst.style = JSON.parse(JSON.stringify(snap.style));
+        inst.visible = snap.visible;
+        p.changeInd();
+      }
+    }
+    hideIc();
+  }
+  function applyIcFormToInst(p, inst) {
+    const body = $('#icBody');
+    const visEl = body.querySelector('[data-ic-vis]');
+    if (visEl) inst.visible = visEl.checked;
+    if (inst.type === 'mql') {
+      inst.params = inst.params || {};
+      body.querySelectorAll('[data-ic-mp]').forEach((el) => {
+        const val = readMqlControlVal(el);
+        if (el.dataset.k === 'int' || el.dataset.k === 'double') {
+          if (Number.isFinite(val)) inst.params[el.dataset.icMp] = val;
+        } else {
+          inst.params[el.dataset.icMp] = val;
+        }
+      });
+    } else {
+      const d = PMTInd.REG[inst.type];
+      if (d) {
+        body.querySelectorAll('[data-ic-p]').forEach((el) => {
+          const q = d.params.find((x) => x.k === el.dataset.icP); if (!q) return;
+          if (q.type === 'select') { inst.params[q.k] = el.value; return; }
+          const v = parseFloat(el.value);
+          if (Number.isFinite(v)) inst.params[q.k] = Math.max(q.min || 0, v);
+        });
+        body.querySelectorAll('[data-ic-c]').forEach((el) => { (inst.style.colors = inst.style.colors || {})[el.dataset.icC] = el.value; });
+        const wEl = body.querySelector('[data-ic-w]');
+        const wv = wEl ? parseInt(wEl.value, 10) : NaN;
+        if (Number.isFinite(wv)) inst.style.width = Math.min(5, Math.max(1, wv));
+      }
+    }
+  }
+  function previewIc(immediate) {
+    if (!icTarget) return;
+    const { pane: p, uid } = icTarget;
+    const inst = p && p.cfg.indicators.find((x) => x.uid === uid);
+    if (!inst) return;
+    icTarget.dirty = true;
+    clearTimeout(icTimer);
+    const run = () => {
+      icTimer = null;
+      if (!icTarget || icTarget.uid !== uid) return;
+      applyIcFormToInst(p, inst);
+      p.changeInd();
+    };
+    if (immediate) run();
+    else icTimer = setTimeout(run, inst.type === 'mql' ? 220 : 60);
   }
   function renderIndCfg(pane, inst, loadingDesc = false) {
     const d = inst.type === 'mql' ? null : PMTInd.REG[inst.type];
@@ -2675,10 +2742,20 @@ if showLabels and ta.crossunder(close, ma)
     $('#icBody').innerHTML = html;
   }
   async function openIndForUid(uid) {
+    if (icTarget && !$('#indCfgDlg').classList.contains('hidden')) cancelIc();
     const p = panes[active];
     const inst = p && p.cfg.indicators.find((x) => x.uid === uid);
     if (!inst) return;
-    icTarget = { pane: p, uid };
+    icTarget = {
+      pane: p,
+      uid,
+      dirty: false,
+      snap: {
+        params: JSON.parse(JSON.stringify(inst.params || {})),
+        style: JSON.parse(JSON.stringify(inst.style || {})),
+        visible: inst.visible !== false,
+      },
+    };
     const loading = inst.type === 'mql' && !(inst.meta && inst.meta.inputs && inst.meta.inputs.length);
     renderIndCfg(p, inst, loading);
     $('#indCfgDlg').classList.remove('hidden');
@@ -2688,8 +2765,12 @@ if showLabels and ta.crossunder(close, ma)
       if (d && d.ok && d.info && Array.isArray(d.info.inputs)) {
         inst.meta = { ...(inst.meta || {}), inputs: d.info.inputs };
         inst.params = inst.params || {};
-        d.info.inputs.forEach((q) => { if (!(q.name in inst.params)) inst.params[q.name] = q.default; });
-        save();
+        d.info.inputs.forEach((q) => {
+          if (!(q.name in inst.params)) inst.params[q.name] = q.default;
+          if (icTarget && icTarget.uid === uid && icTarget.snap && !(q.name in icTarget.snap.params)) {
+            icTarget.snap.params[q.name] = q.default;
+          }
+        });
         if (icTarget && icTarget.uid === uid && !$('#indCfgDlg').classList.contains('hidden')) {
           if (oldSig !== JSON.stringify(d.info.inputs)) {
             const edits = {};
@@ -2781,37 +2862,26 @@ if showLabels and ta.crossunder(close, ma)
     p.changeInd(); save();
   }
   function wireIndicators() {
-    const closeIc = () => { $('#indCfgDlg').classList.add('hidden'); icTarget = null; };
-    $('#icClose').onclick = $('#icCancel').onclick = closeIc;
-    $('#indCfgDlg').onmousedown = (e) => { if (e.target.id === 'indCfgDlg') closeIc(); };
-    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#indCfgDlg').classList.contains('hidden')) closeIc(); });
+    $('#icClose').onclick = $('#icCancel').onclick = cancelIc;
+    $('#indCfgDlg').onmousedown = (e) => { if (e.target.id === 'indCfgDlg') cancelIc(); };
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#indCfgDlg').classList.contains('hidden')) cancelIc(); });
+    $('#icBody').oninput = (e) => {
+      const t = e.target;
+      if (!t || (!t.matches('input, select'))) return;
+      const imm = t.type === 'checkbox' || t.tagName === 'SELECT';
+      previewIc(imm);
+    };
+    $('#icBody').onchange = (e) => {
+      if (e.target && e.target.matches('input, select')) previewIc(true);
+    };
     $('#icOk').onclick = () => {
       if (!icTarget) return;
       const { pane: p, uid } = icTarget, inst = p.cfg.indicators.find((x) => x.uid === uid);
-      if (!inst) { closeIc(); return; }
-      const body = $('#icBody');
-      const visEl = body.querySelector('[data-ic-vis]');
-      if (visEl) inst.visible = visEl.checked;
-      if (inst.type === 'mql') {
-        inst.params = inst.params || {};
-        body.querySelectorAll('[data-ic-mp]').forEach((el) => {
-          const val = readMqlControlVal(el);
-          if (el.dataset.k === 'int' || el.dataset.k === 'double') { if (Number.isFinite(val)) inst.params[el.dataset.icMp] = val; }
-          else inst.params[el.dataset.icMp] = val;
-        });
-      } else {
-        const d = PMTInd.REG[inst.type];
-        if (d) {
-          body.querySelectorAll('[data-ic-p]').forEach((el) => {
-            const q = d.params.find((x) => x.k === el.dataset.icP); if (!q) return;
-            inst.params[q.k] = q.type === 'select' ? el.value : Math.max(q.min || 0, parseFloat(el.value) || q.def);
-          });
-          body.querySelectorAll('[data-ic-c]').forEach((el) => { (inst.style.colors = inst.style.colors || {})[el.dataset.icC] = el.value; });
-          const wEl = body.querySelector('[data-ic-w]');
-          if (wEl) inst.style.width = Math.min(5, Math.max(1, parseInt(wEl.value, 10) || 1));
-        }
-      }
-      p.changeInd(); save(); closeIc();
+      if (!inst) { hideIc(); return; }
+      clearTimeout(icTimer);
+      icTimer = null;
+      applyIcFormToInst(p, inst);
+      p.changeInd(); save(); hideIc();
       PMTUx.toast('Настройки индикатора применены', 'ok');
     };
     $('#icReset').onclick = () => {
@@ -2828,13 +2898,16 @@ if showLabels and ta.crossunder(close, ma)
         }
       }
       inst.visible = true;
+      icTarget.dirty = true;
+      clearTimeout(icTimer);
       renderIndCfg(p, inst, false);
+      p.changeInd();
     };
     $('#icDel').onclick = () => {
       if (!icTarget) return;
       const { pane: p, uid } = icTarget;
       p.cfg.indicators = p.cfg.indicators.filter((x) => x.uid !== uid);
-      p.changeInd(); save(); closeIc();
+      p.changeInd(); save(); hideIc();
     };
     $('#btnInd').onclick = async () => {
       if (indTab === 'active' && !panes[active].cfg.indicators.length) indTab = 'all';
