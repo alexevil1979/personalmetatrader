@@ -93,25 +93,51 @@ const customBars = [
   [111, 151, 110, 150], // 26: recovery above MA -> resets armedDown, no signal
   [149, 150, 114, 115], // 27: cross down #1 below MA (bearish, dnCount=1)
   [115, 120, 114, 119], // 28: bullish pullback staying below MA -> dnCount stays 1 (not reset)
-  [119, 120, 104, 105], // 29: 2nd bearish close below MA -> ▼ expected here
-  [105, 106, 99, 100],  // 30: 3rd bearish bar -> no duplicate ▼
-  [101, 146, 100, 145], // 31: cross up #1 above MA (bullish, upCount=1)
-  [145, 146, 141, 142], // 32: bearish pullback staying above MA -> upCount stays 1 (not reset)
-  [142, 156, 141, 155], // 33: 2nd bullish close above MA -> ▲ expected here
-  [155, 161, 154, 160], // 34: 3rd bullish bar -> no duplicate ▲
+  [119, 120, 104, 105], // 29: 2nd bearish close below MA -> 1st ▼ (Пробой MA) expected here
+  [105, 112, 100, 102], // 30: away below MA #1
+  [102, 110, 99, 101],  // 31: away below MA #2
+  [101, 132, 100, 108], // 32: early touch after only 2 away bars (<3) -> no retest, resets awayBars
+  [108, 112, 103, 105], // 33: away below MA #1
+  [105, 110, 101, 104], // 34: away below MA #2
+  [104, 109, 100, 103], // 35: away below MA #3
+  [103, 132, 101, 122], // 36: touch within 35 min after 3 away bars (even closing > MA) -> 2nd ▼ (Ретест MA)
+  [122, 130, 104, 105], // 37: another MA touch -> no 3rd ▼ (waitRetest already cleared)
+  [106, 152, 105, 150], // 38: cross up #1 above MA (bullish, upCount=1)
+  [150, 151, 145, 146], // 39: bearish pullback above MA -> upCount stays 1
+  [146, 160, 145, 158], // 40: 2nd bullish close above MA -> 1st ▲ (Пробой MA) expected here
+  [158, 162, 154, 160], // 41: away above MA #1
+  [160, 164, 156, 162], // 42: away above MA #2
+  [162, 166, 158, 164], // 43: away above MA #3
+  [164, 165, 115, 152], // 44: touch within 20 min after 3 away bars -> 2nd ▲ (Ретест MA) expected here
+  [150, 151, 105, 108], // 45: cross down #1 (dnCount=1)
+  [108, 110, 100, 102], // 46: cross down #2 -> 1st ▼ (Пробой MA) expected here
 ];
+for (let k = 0; k < 13; k++) {
+  customBars.push([102, 110, 99, 101]); // 47..59: 13 M5 bars away below MA (65 min elapsed after bar#46)
+}
+customBars.push([101, 135, 100, 105]); // 60: MA touch at +70 min (> 60 min) -> must NOT fire 2nd ▼
+
 customBars.forEach(([o, h, l, c], k) => {
   ma2Candles.push({ time: baseT + (25 + k) * 300, open: o, high: h, low: l, close: c, volume: 100 });
 });
 const rMa2 = run({ source: ma2Code, candles: ma2Candles, inputs: {}, symbol: 'BTCUSDT', periodMin: 5, point: 0.01, extra: {} });
 assert.ok(rMa2.ok, 'ma_cross_2bar sample failed: ' + rMa2.error);
-assert.strictEqual(rMa2.labels.length, 2, `Expected exactly 2 signals (1 ▼, 1 ▲), got ${rMa2.labels.length}: ${JSON.stringify(rMa2.labels)}`);
-assert.strictEqual(rMa2.labels[0].text, '▼', 'First signal must be ▼');
-assert.strictEqual(rMa2.labels[0].x, 29, '▼ must fire on 2nd bearish bar below MA (#29) even after opposite-color bar inside zone');
-assert.strictEqual(rMa2.times[rMa2.labels[0].x], ma2Candles[29].time, '▼ timestamp must match bar #29');
-assert.strictEqual(rMa2.labels[1].text, '▲', 'Second signal must be ▲');
-assert.strictEqual(rMa2.labels[1].x, 33, '▲ must fire on 2nd bullish bar above MA (#33) even after opposite-color bar inside zone');
-assert.strictEqual(rMa2.times[rMa2.labels[1].x], ma2Candles[33].time, '▲ timestamp must match bar #33');
+assert.strictEqual(rMa2.labels.length, 5, `Expected 5 labels (3 breakout + 2 retest), got ${rMa2.labels.length}: ${JSON.stringify(rMa2.labels)}`);
+const exp = [
+  { x: 29, text: '▼', tooltip: 'Пробой MA', semi: true },
+  { x: 36, text: '▼', tooltip: 'Ретест MA', semi: false },
+  { x: 40, text: '▲', tooltip: 'Пробой MA', semi: true },
+  { x: 44, text: '▲', tooltip: 'Ретест MA', semi: false },
+  { x: 46, text: '▼', tooltip: 'Пробой MA', semi: true },
+];
+exp.forEach((e, i) => {
+  const lb = rMa2.labels[i];
+  assert.strictEqual(lb.text, e.text, `label[${i}] text`);
+  assert.strictEqual(lb.x, e.x, `label[${i}] bar index`);
+  assert.strictEqual(rMa2.times[lb.x], ma2Candles[e.x].time, `label[${i}] timestamp`);
+  assert.strictEqual(lb.tooltip, e.tooltip, `label[${i}] tooltip`);
+  assert.strictEqual(String(lb.color).startsWith('rgba('), e.semi, `label[${i}] transparency=${e.semi} (${lb.color})`);
+});
 
 console.log(`OK all 8 built-in Pine v5 templates executed cleanly (${keys.join(', ')})`);
 

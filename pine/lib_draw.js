@@ -73,7 +73,7 @@ const untrack = (P, kind, o) => {
 };
 reg('label.new', ['x', 'y', 'text', 'xloc', 'yloc', 'color', 'style', 'textcolor', 'size', 'textalign', 'tooltip', 'text_font_family'], {}, (P) => (s, a, n) => {
   const g = (name, i) => (n[name] !== undefined ? n[name] : a[i]);
-  const o = { id: P.out.labels.length, x: val(g('x', 0)), y: val(g('y', 1)), text: String(g('text', 2) ?? ''), xloc: g('xloc', 3) || 'bar_index', yloc: g('yloc', 4) || 'price', color: colorOr(g('color', 5), '#2962FF'), style: g('style', 6) || 'label_down', textcolor: colorOr(g('textcolor', 7), '#ffffff'), size: g('size', 8) || 'normal', bar: P.C.i, deleted: false };
+  const o = { id: P.out.labels.length, x: val(g('x', 0)), y: val(g('y', 1)), text: String(g('text', 2) ?? ''), xloc: g('xloc', 3) || 'bar_index', yloc: g('yloc', 4) || 'price', color: colorOr(g('color', 5), '#2962FF'), style: g('style', 6) || 'label_down', textcolor: colorOr(g('textcolor', 7), '#ffffff'), size: g('size', 8) || 'normal', tooltip: g('tooltip', 10) ? String(g('tooltip', 10)) : '', bar: P.C.i, deleted: false };
   tag(o, 'label'); P.out.labels.push(o); track(P, 'label', o, P.ind.maxLabels); return o;
 });
 const need = (o, w) => { if (!o || typeof o !== 'object') throw new Error(`${w}: label/line is na`); return o; };

@@ -138,7 +138,7 @@ $res = [
     'ok' => true,
     'times' => [1000, 4600, 8200],
     'labels' => [
-        ['x' => 1, 'y' => 60100.5, 'text' => '▼', 'xloc' => 'bar_index', 'style' => 'label_down'],
+        ['x' => 1, 'y' => 60100.5, 'text' => '▼', 'xloc' => 'bar_index', 'style' => 'label_down', 'tooltip' => 'Ретест MA'],
         ['x' => 2, 'y' => 59800.0, 'text' => '▲', 'xloc' => 'bar_index', 'style' => 'label_up'],
         ['x' => 2, 'y' => 59810.0, 'text' => 'BUY', 'xloc' => 'bar_index', 'style' => 'label_up'],
         ['x' => 8200000, 'y' => 59800.0, 'text' => '▲', 'xloc' => 'bar_time', 'style' => 'label_up'],
@@ -160,10 +160,13 @@ assertSameVal(2, count($s2), 'bar 8200 deduped signals (up + alert)');
 assertSameVal('up', $s2[0]['dir'], 'bar 8200 up');
 assertSameVal('alert', $s2[1]['dir'], 'bar 8200 alert');
 $s1 = IndicatorSignals::extractBarSignals($res, 4600);
-assertSameVal(1, count($s1), 'bar 4600 deduped label + shape');
+assertSameVal(2, count($s1), 'bar 4600 keeps distinct note from label tooltip');
 assertSameVal('down', $s1[0]['dir'], 'bar 4600 down');
+assertSameVal('Ретест MA', $s1[0]['note'] ?? '', 'bar 4600 note');
 $msg = IndicatorSignals::formatTelegramMessage('BTCUSDT', '60', 'Nadaraya-Watson Envelope [LuxAlgo]', $s2[0], 59950.25, 8200);
 assertSameVal(true, str_contains($msg, 'BTCUSDT (H1)') && str_contains($msg, 'ВВЕРХ (▲)') && str_contains($msg, '59 950.25'), 'formatTelegramMessage');
+$msgNote = IndicatorSignals::formatTelegramMessage('BTCUSDT', '5', 'MA Cross', $s1[0], 60100.5, 4600);
+assertSameVal(true, str_contains($msgNote, 'ВНИЗ (▼) · Ретест MA'), 'formatTelegramMessage with note');
 $subs = IndicatorSignals::collectUserIndicators([
     'panes' => [
         ['category' => 'linear', 'symbol' => 'BTCUSDT', 'tf' => '60', 'indicators' => [

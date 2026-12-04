@@ -84,13 +84,17 @@ final class IndicatorSignals
 
         $signals = [];
         $seen = [];
-        $push = static function (string $dir, string $text, ?float $price) use (&$signals, &$seen): void {
-            $k = $dir . '|' . $text;
+        $push = static function (string $dir, string $text, ?float $price, string $note = '') use (&$signals, &$seen): void {
+            $k = $dir . '|' . $text . '|' . $note;
             if (isset($seen[$k])) {
                 return;
             }
             $seen[$k] = true;
-            $signals[] = ['dir' => $dir, 'text' => $text, 'price' => $price];
+            $item = ['dir' => $dir, 'text' => $text, 'price' => $price];
+            if ($note !== '') {
+                $item['note'] = $note;
+            }
+            $signals[] = $item;
         };
 
         foreach ($res['labels'] ?? [] as $lb) {
@@ -113,10 +117,11 @@ final class IndicatorSignals
             $hasUp = str_contains($txt, '▲') || $style === 'triangleup';
             $hasDn = str_contains($txt, '▼') || $style === 'triangledown';
             $px = isset($lb['y']) && is_numeric($lb['y']) ? (float) $lb['y'] : null;
+            $note = trim((string) ($lb['tooltip'] ?? ''));
             if ($hasUp && !$hasDn) {
-                $push('up', $txt !== '' ? $txt : '▲', $px);
+                $push('up', $txt !== '' ? $txt : '▲', $px, $note);
             } elseif ($hasDn && !$hasUp) {
-                $push('down', $txt !== '' ? $txt : '▼', $px);
+                $push('down', $txt !== '' ? $txt : '▼', $px, $note);
             }
         }
 
@@ -151,9 +156,11 @@ final class IndicatorSignals
         $tfLbl = self::TF_LABELS[$tf] ?? $tf;
         $dir = (string) ($sig['dir'] ?? '');
         $icon = $dir === 'up' ? '🟢 ▲' : ($dir === 'down' ? '🔴 ▼' : '🔔');
+        $note = trim((string) ($sig['note'] ?? ''));
+        $noteSfx = $note !== '' ? ' · ' . $note : '';
         $kind = $dir === 'up'
-            ? 'Сигнал: ВВЕРХ (▲)'
-            : ($dir === 'down' ? 'Сигнал: ВНИЗ (▼)' : 'Сигнал: ' . (string) ($sig['text'] ?? 'Alert'));
+            ? 'Сигнал: ВВЕРХ (▲)' . $noteSfx
+            : ($dir === 'down' ? 'Сигнал: ВНИЗ (▼)' . $noteSfx : 'Сигнал: ' . (string) ($sig['text'] ?? 'Alert'));
 
         $fmtPx = static fn(?float $v): string => $v === null ? '—' : rtrim(rtrim(number_format($v, 8, '.', ' '), '0'), '.');
         $px = $closePrice ?? ($sig['price'] ?? null);

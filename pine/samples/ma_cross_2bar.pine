@@ -4,6 +4,8 @@ maType = input.string("WMA", "Тип MA", options=["WMA", "EMA", "SMA", "RMA"])
 len = input.int(24, "Период MA", minval=1)
 confirmBars = input.int(2, "Свечей подтверждения", minval=1, maxval=10)
 onlyDirCandles = input.bool(true, "Только свечи в сторону пробоя")
+retestMinAway = input.int(3, "Свечей отрыва от MA", minval=0, maxval=50)
+retestMaxMin = input.int(60, "Окно возврата к MA (мин)", minval=5, maxval=1440)
 
 w = ta.wma(close, len)
 e = ta.ema(close, len)
@@ -17,8 +19,31 @@ var bool armedDown = false
 var bool armedUp = false
 var int dnCount = 0
 var int upCount = 0
+var int waitRetest = 0
+var int firstSigTime = 0
+var int awayBars = 0
 
 if not na(ma)
+    if waitRetest != 0
+        if time - firstSigTime > retestMaxMin * 60000
+            waitRetest := 0
+            awayBars := 0
+        else
+            if high >= ma and low <= ma
+                if awayBars >= retestMinAway
+                    if waitRetest == -1
+                        label.new(bar_index, high, "▼", style=label.style_label_down, color=color.red, textcolor=color.white, yloc=yloc.abovebar, tooltip="Ретест MA")
+                    else
+                        label.new(bar_index, low, "▲", style=label.style_label_up, color=color.green, textcolor=color.white, yloc=yloc.belowbar, tooltip="Ретест MA")
+                    waitRetest := 0
+                    awayBars := 0
+                else
+                    awayBars := 0
+            else
+                if (waitRetest == -1 and high < ma) or (waitRetest == 1 and low > ma)
+                    awayBars := awayBars + 1
+                else
+                    awayBars := 0
     if close < ma
         if side == 0
             side := -1
@@ -31,10 +56,13 @@ if not na(ma)
             if not onlyDirCandles or close < open
                 dnCount := dnCount + 1
             if dnCount >= confirmBars
-                label.new(bar_index, high, "▼", style=label.style_label_down, color=color.red, textcolor=color.white, yloc=yloc.abovebar)
+                label.new(bar_index, high, "▼", style=label.style_label_down, color=color.new(color.red, 58), textcolor=color.white, yloc=yloc.abovebar, tooltip="Пробой MA")
                 side := -1
                 armedDown := false
                 dnCount := 0
+                waitRetest := -1
+                firstSigTime := time
+                awayBars := 0
     else if close > ma
         if side == 0
             side := 1
@@ -47,7 +75,10 @@ if not na(ma)
             if not onlyDirCandles or close > open
                 upCount := upCount + 1
             if upCount >= confirmBars
-                label.new(bar_index, low, "▲", style=label.style_label_up, color=color.green, textcolor=color.white, yloc=yloc.belowbar)
+                label.new(bar_index, low, "▲", style=label.style_label_up, color=color.new(color.green, 58), textcolor=color.white, yloc=yloc.belowbar, tooltip="Пробой MA")
                 side := 1
                 armedUp := false
                 upCount := 0
+                waitRetest := 1
+                firstSigTime := time
+                awayBars := 0
