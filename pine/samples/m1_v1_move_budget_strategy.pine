@@ -1,0 +1,155 @@
+//@version=5
+strategy("M1 V1: Запас хода + MA", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
+
+maType = input.string("EMA", "Тип MA", options=["EMA", "SMA", "WMA", "RMA"], group="Линия MA")
+maLen = input.int(200, "Период MA", minval=5, maxval=2000, group="Линия MA")
+entryMode = input.string("Ретест MA", "Сигнал входа", options=["Ретест MA", "Пробой MA", "Оба сигнала"], group="Сигнал MA")
+confirmBars = input.int(2, "Свечей подтверждения пробоя", minval=1, maxval=10, group="Сигнал MA")
+retMinAway = input.int(3, "Свечей отрыва для ретеста", minval=0, maxval=50, group="Сигнал MA")
+retMaxMin = input.int(60, "Окно возврата (мин)", minval=5, maxval=1440, group="Сигнал MA")
+
+revPct = input.float(1.0, "Порог свинга ZigZag (%)", minval=0.2, maxval=5.0, step=0.1, group="Шаг импульса (L)")
+zzCount = input.int(10, "Свингов для медианы L", minval=3, maxval=30, group="Шаг импульса (L)")
+maxProg = input.float(0.65, "Макс. пройдено шага L (фильтр)", minval=0.1, maxval=99.0, step=0.05, group="Фильтр и выход")
+tpMult = input.float(1.1, "Take-Profit (× L)", minval=0.2, maxval=3.0, step=0.05, group="Фильтр и выход")
+slMult = input.float(0.9, "Stop-Loss (× L)", minval=0.2, maxval=3.0, step=0.05, group="Фильтр и выход")
+revOnOpp = input.bool(false, "Переворот по обратному сигналу", group="Фильтр и выход")
+
+ma = maType == "SMA" ? ta.sma(close, maLen) : maType == "WMA" ? ta.wma(close, maLen) : maType == "RMA" ? ta.rma(close, maLen) : ta.ema(close, maLen)
+plot(ma, "MA", color=color.blue, linewidth=2)
+
+// Causal ZigZag tracking adaptive swing amplitude L (O(1) per bar)
+var int zzDir = 0
+var float zzStart = close
+var float zzExt = close
+var float curL = math.max(revPct * 1.4, 1.5)
+var amps = array.new_float(0)
+
+if zzDir == 0
+    if high >= zzStart * (1.0 + revPct / 100.0)
+        zzDir := 1
+        zzExt := high
+    else if low <= zzStart * (1.0 - revPct / 100.0)
+        zzDir := -1
+        zzExt := low
+else if zzDir == 1
+    if high > zzExt
+        zzExt := high
+    else if low <= zzExt * (1.0 - revPct / 100.0)
+        float amp = (zzExt - zzStart) / zzStart * 100.0
+        array.push(amps, amp)
+        if array.size(amps) > zzCount
+            array.shift(amps)
+        curL := array.median(amps)
+        zzDir := -1
+        zzStart := zzExt
+        zzExt := low
+else
+    if low < zzExt
+        zzExt := low
+    else if high >= zzExt * (1.0 + revPct / 100.0)
+        float amp = (zzStart - zzExt) / zzStart * 100.0
+        array.push(amps, amp)
+        if array.size(amps) > zzCount
+            array.shift(amps)
+        curL := array.median(amps)
+        zzDir := 1
+        zzStart := zzExt
+        zzExt := high
+
+// MA Cross + Retest signal state
+var int side = 0
+var bool armedDn = false
+var bool armedUp = false
+var int dnCnt = 0
+var int upCnt = 0
+var int waitRet = 0
+var int firstTime = 0
+var int away = 0
+
+int brkSig = 0
+int retSig = 0
+
+if not na(ma)
+    if waitRet != 0
+        if time - firstTime > retMaxMin * 60000
+            waitRet := 0
+            away := 0
+        else if high >= ma and low <= ma
+            if away >= retMinAway and ((waitRet == -1 and close <= ma) or (waitRet == 1 and close >= ma))
+                retSig := waitRet
+                waitRet := 0
+                away := 0
+            else
+                away := 0
+        else
+            if (waitRet == -1 and high < ma) or (waitRet == 1 and low > ma)
+                away := away + 1
+            else
+                away := 0
+    if close < ma
+        if side == 0
+            side := -1
+        armedUp := false
+        upCnt := 0
+        if side == 1 and not armedDn
+            armedDn := true
+            dnCnt := 0
+        if armedDn
+            if close < open
+                dnCnt := dnCnt + 1
+            else
+                dnCnt := 0
+            if dnCnt >= confirmBars
+                brkSig := -1
+                side := -1
+                armedDn := false
+                dnCnt := 0
+                waitRet := -1
+                firstTime := time
+                away := 0
+    else if close > ma
+        if side == 0
+            side := 1
+        armedDn := false
+        dnCnt := 0
+        if side == -1 and not armedUp
+            armedUp := true
+            upCnt := 0
+        if armedUp
+            if close > open
+                upCnt := upCnt + 1
+            else
+                upCnt := 0
+            if upCnt >= confirmBars
+                brkSig := 1
+                side := 1
+                armedUp := false
+                upCnt := 0
+                waitRet := 1
+                firstTime := time
+                away := 0
+
+sig = entryMode == "Ретест MA" ? retSig : entryMode == "Пробой MA" ? brkSig : (retSig != 0 ? retSig : brkSig)
+
+calcProg(d) =>
+    float res = 0.0
+    if zzDir == d and curL > 0.0
+        float moved = d == 1 ? (close - zzStart) / zzStart * 100.0 : (zzStart - close) / zzStart * 100.0
+        res := math.max(0.0, moved / curL)
+    res
+
+canLong = sig == 1 and calcProg(1) <= maxProg and (revOnOpp or strategy.position_size == 0)
+canShort = sig == -1 and calcProg(-1) <= maxProg and (revOnOpp or strategy.position_size == 0)
+
+tpPct = math.max(0.4, curL * tpMult)
+slPct = math.max(0.3, curL * slMult)
+tpTicks = math.round((close * tpPct / 100.0) / syminfo.mintick)
+slTicks = math.round((close * slPct / 100.0) / syminfo.mintick)
+
+if canLong
+    strategy.entry("Long", strategy.long)
+    strategy.exit("ExitL", "Long", loss=slTicks, profit=tpTicks, comment_loss="SL", comment_profit="TP")
+if canShort
+    strategy.entry("Short", strategy.short)
+    strategy.exit("ExitS", "Short", loss=slTicks, profit=tpTicks, comment_loss="SL", comment_profit="TP")

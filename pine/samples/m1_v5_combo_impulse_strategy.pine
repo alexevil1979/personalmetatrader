@@ -1,0 +1,335 @@
+//@version=5
+strategy("M1 V5: Гибрид (V1+V2+V3)", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
+
+comboMode = input.string("Тройной (V1+V2+V3)", "Режим комбинации", options=["Тройной (V1+V2+V3)", "Откат + Перелёт (V2+V3)", "Запас + Откат (V1+V2)", "Запас + Перелёт (V1+V3)"], group="Режим")
+htfMaLen = input.int(1440, "Старшая EMA тренда (V2/V3)", minval=0, maxval=10000, group="Режим")
+useTrail = input.bool(true, "Трейлинг-стоп для V2", group="Режим")
+
+v2RevPct = input.float(1.5, "V2: Порог ZigZag (%)", minval=0.5, maxval=5.0, step=0.1, group="V2 Откат к 0.5 (AB=CD)")
+v2MinImpL = input.float(1.0, "V2: Мин. импульс (× L)", minval=0.5, maxval=2.2, step=0.05, group="V2 Откат к 0.5 (AB=CD)")
+v2FastMaLen = input.int(50, "V2: Быстрая EMA отбоя", minval=5, maxval=200, group="V2 Откат к 0.5 (AB=CD)")
+v2SlRetrace = input.float(0.75, "V2: Stop-Loss (доля коробки)", minval=0.2, maxval=1.5, step=0.05, group="V2 Откат к 0.5 (AB=CD)")
+v2TpMult = input.float(1.25, "V2: Take-Profit / цель (× L)", minval=0.4, maxval=3.0, step=0.05, group="V2 Откат к 0.5 (AB=CD)")
+maxLegs = input.int(2, "V2: Макс. колен подряд", minval=1, maxval=5, group="V2 Откат к 0.5 (AB=CD)")
+
+v3Win = input.int(240, "V3: Окно перелёта (баров)", minval=60, maxval=720, group="V3 Возврат к 0.5 (Перелёт)")
+v3Stretch = input.float(1.3, "V3: Порог перелёта (× L1)", minval=0.8, maxval=3.0, step=0.1, group="V3 Возврат к 0.5 (Перелёт)")
+v3RsiMin = input.int(62, "V3: Мин. RSI экстремума", minval=0, maxval=85, group="V3 Возврат к 0.5 (Перелёт)")
+
+v1MaLen = input.int(200, "V1: Период EMA ретеста", minval=20, maxval=1000, group="V1 Запас хода + MA")
+v1MaxProg = input.float(0.65, "V1: Макс. пройдено шага L1", minval=0.2, maxval=2.0, step=0.05, group="V1 Запас хода + MA")
+
+htfMa = htfMaLen > 0 ? ta.ema(close, htfMaLen) : na
+fastMa50 = ta.ema(close, v2FastMaLen)
+ema34 = ta.ema(close, 34)
+ma200 = ta.ema(close, v1MaLen)
+rsi = ta.rsi(close, 14)
+
+plot(ma200, "V1 EMA", color=color.blue, linewidth=1)
+plot(htfMa, "HTF EMA", color=color.orange, linewidth=2)
+
+// Track 1: ZZ 1.0% for L1 & V1 move budget
+var int z1Dir = 0
+var float z1Start = close
+var float z1Ext = close
+var float L1 = 1.8
+var amps1 = array.new_float(0)
+
+if z1Dir == 0
+    if high >= z1Start * 1.01
+        z1Dir := 1
+        z1Ext := high
+    else if low <= z1Start * 0.99
+        z1Dir := -1
+        z1Ext := low
+else if z1Dir == 1
+    if high > z1Ext
+        z1Ext := high
+    else if low <= z1Ext * 0.99
+        array.push(amps1, (z1Ext - z1Start) / z1Start * 100.0)
+        if array.size(amps1) > 10
+            array.shift(amps1)
+        L1 := array.median(amps1)
+        z1Dir := -1
+        z1Start := z1Ext
+        z1Ext := low
+else
+    if low < z1Ext
+        z1Ext := low
+    else if high >= z1Ext * 1.01
+        array.push(amps1, (z1Start - z1Ext) / z1Start * 100.0)
+        if array.size(amps1) > 10
+            array.shift(amps1)
+        L1 := array.median(amps1)
+        z1Dir := 1
+        z1Start := z1Ext
+        z1Ext := high
+
+// Track 2: ZZ v2RevPct% for V2 impulse boxes
+var int z2Dir = 0
+var float z2Start = close
+var float z2Ext = close
+var float L2 = math.max(v2RevPct * 1.4, 2.0)
+var amps2 = array.new_float(0)
+var int boxId = 0
+var int boxDir = 0
+var float boxStart = close
+var float boxEnd = close
+var float boxAmpL = 0.0
+
+if z2Dir == 0
+    if high >= z2Start * (1.0 + v2RevPct / 100.0)
+        z2Dir := 1
+        z2Ext := high
+    else if low <= z2Start * (1.0 - v2RevPct / 100.0)
+        z2Dir := -1
+        z2Ext := low
+else if z2Dir == 1
+    if high > z2Ext
+        z2Ext := high
+    else if low <= z2Ext * (1.0 - v2RevPct / 100.0)
+        float amp = (z2Ext - z2Start) / z2Start * 100.0
+        boxId := boxId + 1
+        boxDir := 1
+        boxStart := z2Start
+        boxEnd := z2Ext
+        boxAmpL := L2 > 0.0 ? amp / L2 : 1.0
+        array.push(amps2, amp)
+        if array.size(amps2) > 10
+            array.shift(amps2)
+        L2 := array.median(amps2)
+        z2Dir := -1
+        z2Start := z2Ext
+        z2Ext := low
+else
+    if low < z2Ext
+        z2Ext := low
+    else if high >= z2Ext * (1.0 + v2RevPct / 100.0)
+        float amp = (z2Start - z2Ext) / z2Start * 100.0
+        boxId := boxId + 1
+        boxDir := -1
+        boxStart := z2Start
+        boxEnd := z2Ext
+        boxAmpL := L2 > 0.0 ? amp / L2 : 1.0
+        array.push(amps2, amp)
+        if array.size(amps2) > 10
+            array.shift(amps2)
+        L2 := array.median(amps2)
+        z2Dir := 1
+        z2Start := z2Ext
+        z2Ext := high
+
+// Track 3: Monotonic deques for V3 Donchian overshoot
+var dqMaxB = array.new_int(0)
+var dqMaxV = array.new_float(0)
+var dqMinB = array.new_int(0)
+var dqMinV = array.new_float(0)
+var rsiHist = array.new_float(0)
+array.push(rsiHist, rsi)
+if array.size(rsiHist) > v3Win + 5
+    array.shift(rsiHist)
+while array.size(dqMaxV) > 0 and array.last(dqMaxV) <= high
+    array.pop(dqMaxV)
+    array.pop(dqMaxB)
+array.push(dqMaxV, high)
+array.push(dqMaxB, bar_index)
+if array.size(dqMaxB) > 0 and array.first(dqMaxB) <= bar_index - v3Win
+    array.shift(dqMaxB)
+    array.shift(dqMaxV)
+while array.size(dqMinV) > 0 and array.last(dqMinV) >= low
+    array.pop(dqMinV)
+    array.pop(dqMinB)
+array.push(dqMinV, low)
+array.push(dqMinB, bar_index)
+if array.size(dqMinB) > 0 and array.first(dqMinB) <= bar_index - v3Win
+    array.shift(dqMinB)
+    array.shift(dqMinV)
+hh = array.first(dqMaxV)
+hhIdx = array.first(dqMaxB)
+ll = array.first(dqMinV)
+llIdx = array.first(dqMinB)
+
+// V1 state
+var int side = 0
+var bool armedDn = false
+var bool armedUp = false
+var int dnCnt = 0
+var int upCnt = 0
+var int waitRet = 0
+var int firstTime = 0
+var int away = 0
+int v1Sig = 0
+if not na(ma200)
+    if waitRet != 0
+        if time - firstTime > 3600000
+            waitRet := 0
+            away := 0
+        else if high >= ma200 and low <= ma200
+            if away >= 3 and ((waitRet == -1 and close <= ma200) or (waitRet == 1 and close >= ma200))
+                v1Sig := waitRet
+                waitRet := 0
+                away := 0
+            else
+                away := 0
+        else
+            if (waitRet == -1 and high < ma200) or (waitRet == 1 and low > ma200)
+                away := away + 1
+            else
+                away := 0
+    if close < ma200
+        if side == 0
+            side := -1
+        armedUp := false
+        upCnt := 0
+        if side == 1 and not armedDn
+            armedDn := true
+            dnCnt := 0
+        if armedDn
+            if close < open
+                dnCnt := dnCnt + 1
+            else
+                dnCnt := 0
+            if dnCnt >= 2
+                side := -1
+                armedDn := false
+                dnCnt := 0
+                waitRet := -1
+                firstTime := time
+                away := 0
+    else if close > ma200
+        if side == 0
+            side := 1
+        armedDn := false
+        dnCnt := 0
+        if side == -1 and not armedUp
+            armedUp := true
+            upCnt := 0
+        if armedUp
+            if close > open
+                upCnt := upCnt + 1
+            else
+                upCnt := 0
+            if upCnt >= 2
+                side := 1
+                armedUp := false
+                upCnt := 0
+                waitRet := 1
+                firstTime := time
+                away := 0
+
+// V2 box evaluation
+var int activeBoxId = -1
+var bool touchedMid = false
+var bool tradedBox = false
+var int sameDirLegs = 0
+var int lastV2Dir = 0
+if boxId != activeBoxId
+    activeBoxId := boxId
+    touchedMid := false
+    tradedBox := false
+
+bool useV1 = comboMode == "Тройной (V1+V2+V3)" or comboMode == "Запас + Откат (V1+V2)" or comboMode == "Запас + Перелёт (V1+V3)"
+bool useV2 = comboMode == "Тройной (V1+V2+V3)" or comboMode == "Откат + Перелёт (V2+V3)" or comboMode == "Запас + Откат (V1+V2)"
+bool useV3 = comboMode == "Тройной (V1+V2+V3)" or comboMode == "Откат + Перелёт (V2+V3)" or comboMode == "Запас + Перелёт (V1+V3)"
+
+int v2Sig = 0
+float v2SlDist = 0.0
+if useV2 and boxDir != 0 and not tradedBox and boxAmpL >= v2MinImpL and boxAmpL <= 2.2
+    float mid = (boxStart + boxEnd) / 2.0
+    float span = math.abs(boxEnd - boxStart)
+    float tol = span * 0.1
+    float inv = boxDir == 1 ? boxEnd - span * 0.85 : boxEnd + span * 0.85
+    if not ((boxDir == 1 and low <= inv) or (boxDir == -1 and high >= inv))
+        if boxDir == 1 and low <= mid + tol
+            touchedMid := true
+        if boxDir == -1 and high >= mid - tol
+            touchedMid := true
+        if touchedMid
+            bool conf = boxDir == 1 ? (close > fastMa50 and close > open) : (close < fastMa50 and close < open)
+            bool htfOk = htfMaLen <= 0 or (not na(htfMa) and (boxDir == 1 ? close > htfMa : close < htfMa))
+            int legs = lastV2Dir == boxDir ? sameDirLegs : 0
+            if conf and htfOk and legs < maxLegs
+                v2Sig := boxDir
+                v2SlDist := math.max(close * 0.003, span * v2SlRetrace)
+
+// V3 evaluation
+var int lastV3Bar = -1000
+int v3Sig = 0
+float v3TpDist = 0.0
+float v3SlDist = 0.0
+float spanD = hh - ll
+float spanPctD = ll > 0 ? spanD / ll * 100.0 : 0.0
+if useV3 and bar_index >= v3Win and spanPctD >= L1 * v3Stretch and bar_index - lastV3Bar > 30
+    int impDir = llIdx < hhIdx ? 1 : -1
+    float posInBox = spanD > 0 ? (close - ll) / spanD : 0.5
+    int extAge = impDir == 1 ? (bar_index - hhIdx) : (bar_index - llIdx)
+    if extAge >= 1 and extAge <= 45
+        int fd = 0
+        int histLen = array.size(rsiHist)
+        int rOffH = math.max(0, histLen - 1 - (bar_index - hhIdx))
+        int rOffL = math.max(0, histLen - 1 - (bar_index - llIdx))
+        float rsiAtH = histLen > 0 ? array.get(rsiHist, rOffH) : 50.0
+        float rsiAtL = histLen > 0 ? array.get(rsiHist, rOffL) : 50.0
+        if impDir == 1 and posInBox >= 0.72 and (v3RsiMin <= 0 or rsiAtH >= v3RsiMin) and close < ema34 and close[1] >= ema34[1]
+            fd := -1
+        else if impDir == -1 and posInBox <= 0.28 and (v3RsiMin <= 0 or rsiAtL <= 100 - v3RsiMin) and close > ema34 and close[1] <= ema34[1]
+            fd := 1
+        bool htfOk3 = htfMaLen <= 0 or (not na(htfMa) and (fd == 1 ? close > htfMa : close < htfMa))
+        if fd != 0 and htfOk3
+            float midD = (hh + ll) / 2.0
+            float extPx = impDir == 1 ? hh : ll
+            float tpd = math.abs(close - midD) * 0.9
+            float sld = math.abs(extPx - close) + close * (L1 * 0.3 / 100.0)
+            if tpd > close * 0.004 and sld > close * 0.003
+                v3Sig := fd
+                v3TpDist := tpd
+                v3SlDist := sld
+
+// Priority execution when flat
+if strategy.position_size == 0
+    if v2Sig != 0
+        float tpDist = math.max(close * 0.005, (close * L2 / 100.0) * v2TpMult)
+        int slTk = math.round(v2SlDist / syminfo.mintick)
+        int tpTk = math.round(tpDist / syminfo.mintick)
+        int trAct = math.round((tpDist * 0.65) / syminfo.mintick)
+        int trOff = math.round((tpDist * 0.35) / syminfo.mintick)
+        if v2Sig == 1
+            strategy.entry("V2_L", strategy.long)
+            if useTrail
+                strategy.exit("ExitV2L", "V2_L", loss=slTk, trail_points=trAct, trail_offset=trOff, comment_loss="SL", comment_trailing="Trail")
+            else
+                strategy.exit("ExitV2L", "V2_L", loss=slTk, profit=tpTk, comment_loss="SL", comment_profit="TP")
+        else
+            strategy.entry("V2_S", strategy.short)
+            if useTrail
+                strategy.exit("ExitV2S", "V2_S", loss=slTk, trail_points=trAct, trail_offset=trOff, comment_loss="SL", comment_trailing="Trail")
+            else
+                strategy.exit("ExitV2S", "V2_S", loss=slTk, profit=tpTk, comment_loss="SL", comment_profit="TP")
+        tradedBox := true
+        sameDirLegs := lastV2Dir == v2Sig ? sameDirLegs + 1 : 1
+        lastV2Dir := v2Sig
+    else if v3Sig != 0
+        int slTk3 = math.round(v3SlDist / syminfo.mintick)
+        int tpTk3 = math.round(v3TpDist / syminfo.mintick)
+        if v3Sig == 1
+            strategy.entry("V3_L", strategy.long)
+            strategy.exit("ExitV3L", "V3_L", loss=slTk3, profit=tpTk3, comment_loss="SL", comment_profit="TP")
+        else
+            strategy.entry("V3_S", strategy.short)
+            strategy.exit("ExitV3S", "V3_S", loss=slTk3, profit=tpTk3, comment_loss="SL", comment_profit="TP")
+        lastV3Bar := bar_index
+    else if useV1 and v1Sig != 0
+        float prog = 0.0
+        if z1Dir == v1Sig and L1 > 0.0
+            float moved = v1Sig == 1 ? (close - z1Start) / z1Start * 100.0 : (z1Start - close) / z1Start * 100.0
+            prog := math.max(0.0, moved / L1)
+        if prog <= v1MaxProg
+            float Lpx1 = close * L1 / 100.0
+            int slTk1 = math.round((Lpx1 * 0.9) / syminfo.mintick)
+            int tpTk1 = math.round((Lpx1 * 1.1) / syminfo.mintick)
+            if v1Sig == 1
+                strategy.entry("V1_L", strategy.long)
+                strategy.exit("ExitV1L", "V1_L", loss=slTk1, profit=tpTk1, comment_loss="SL", comment_profit="TP")
+            else
+                strategy.entry("V1_S", strategy.short)
+                strategy.exit("ExitV1S", "V1_S", loss=slTk1, profit=tpTk1, comment_loss="SL", comment_profit="TP")

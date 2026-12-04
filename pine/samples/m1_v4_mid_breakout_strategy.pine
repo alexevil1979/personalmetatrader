@@ -1,0 +1,101 @@
+//@version=5
+strategy("M1 V4: Пробой 0.5 (Слом импульса)", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
+
+revPct = input.float(1.0, "Порог свинга ZigZag (%)", minval=0.3, maxval=5.0, step=0.1, group="Импульсная коробка")
+minImpL = input.float(1.0, "Мин. размер импульса (× L)", minval=0.3, maxval=2.5, step=0.05, group="Импульсная коробка")
+confirmBars = input.int(10, "Свечей подтверждения за 0.5", minval=1, maxval=30, group="Слом 0.5")
+useFastMa = input.bool(true, "Фильтр быстрой EMA", group="Фильтры")
+fastMaLen = input.int(34, "Быстрая EMA", minval=5, maxval=200, group="Фильтры")
+htfMaLen = input.int(2880, "Старшая EMA тренда (0 = выкл)", minval=0, maxval=10000, group="Фильтры")
+slMult = input.float(1.0, "Stop-Loss (× L)", minval=0.2, maxval=3.0, step=0.05, group="Выход")
+tpMult = input.float(0.9, "Take-Profit (× L)", minval=0.2, maxval=3.0, step=0.05, group="Выход")
+
+fastMa = ta.ema(close, fastMaLen)
+htfMa = htfMaLen > 0 ? ta.ema(close, htfMaLen) : na
+plot(fastMa, "Fast EMA", color=color.blue, linewidth=1)
+plot(htfMa, "HTF EMA", color=color.orange, linewidth=2)
+
+var int zzDir = 0
+var float zzStart = close
+var float zzExt = close
+var float curL = math.max(revPct * 1.4, 1.8)
+var amps = array.new_float(0)
+
+var int boxId = 0
+var int boxDir = 0
+var float boxStart = close
+var float boxEnd = close
+var float boxAmpL = 0.0
+
+if zzDir == 0
+    if high >= zzStart * (1.0 + revPct / 100.0)
+        zzDir := 1
+        zzExt := high
+    else if low <= zzStart * (1.0 - revPct / 100.0)
+        zzDir := -1
+        zzExt := low
+else if zzDir == 1
+    if high > zzExt
+        zzExt := high
+    else if low <= zzExt * (1.0 - revPct / 100.0)
+        float amp = (zzExt - zzStart) / zzStart * 100.0
+        boxId := boxId + 1
+        boxDir := 1
+        boxStart := zzStart
+        boxEnd := zzExt
+        boxAmpL := curL > 0.0 ? amp / curL : 1.0
+        array.push(amps, amp)
+        if array.size(amps) > 10
+            array.shift(amps)
+        curL := array.median(amps)
+        zzDir := -1
+        zzStart := zzExt
+        zzExt := low
+else
+    if low < zzExt
+        zzExt := low
+    else if high >= zzExt * (1.0 + revPct / 100.0)
+        float amp = (zzStart - zzExt) / zzStart * 100.0
+        boxId := boxId + 1
+        boxDir := -1
+        boxStart := zzStart
+        boxEnd := zzExt
+        boxAmpL := curL > 0.0 ? amp / curL : 1.0
+        array.push(amps, amp)
+        if array.size(amps) > 10
+            array.shift(amps)
+        curL := array.median(amps)
+        zzDir := 1
+        zzStart := zzExt
+        zzExt := high
+
+var int activeBoxId = -1
+var int brkCnt = 0
+var bool tradedBox = false
+
+if boxId != activeBoxId
+    activeBoxId := boxId
+    brkCnt := 0
+    tradedBox := false
+
+if boxDir != 0 and not tradedBox and boxAmpL >= minImpL and strategy.position_size == 0
+    float mid = (boxStart + boxEnd) / 2.0
+    int revDir = -boxDir
+    if (revDir == -1 and close < mid) or (revDir == 1 and close > mid)
+        brkCnt := brkCnt + 1
+    else
+        brkCnt := 0
+    if brkCnt >= confirmBars
+        bool maOk = not useFastMa or (revDir == 1 ? close > fastMa : close < fastMa)
+        bool htfOk = htfMaLen <= 0 or (not na(htfMa) and (revDir == 1 ? close > htfMa : close < htfMa))
+        if maOk and htfOk
+            float Lpx = close * curL / 100.0
+            int slTk = math.round(math.max(close * 0.003, Lpx * slMult) / syminfo.mintick)
+            int tpTk = math.round(math.max(close * 0.005, Lpx * tpMult) / syminfo.mintick)
+            if revDir == 1
+                strategy.entry("Long", strategy.long)
+                strategy.exit("ExitL", "Long", loss=slTk, profit=tpTk, comment_loss="SL", comment_profit="TP")
+            else
+                strategy.entry("Short", strategy.short)
+                strategy.exit("ExitS", "Short", loss=slTk, profit=tpTk, comment_loss="SL", comment_profit="TP")
+            tradedBox := true

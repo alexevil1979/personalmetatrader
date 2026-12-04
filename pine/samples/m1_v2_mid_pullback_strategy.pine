@@ -1,0 +1,140 @@
+//@version=5
+strategy("M1 V2: Откат к 0.5 (AB=CD)", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
+
+revPct = input.float(1.5, "Порог свинга ZigZag (%)", minval=0.3, maxval=5.0, step=0.1, group="Импульсная коробка")
+zzCount = input.int(10, "Свингов для медианы L", minval=3, maxval=30, group="Импульсная коробка")
+minImpL = input.float(1.0, "Мин. размер импульса (× L)", minval=0.3, maxval=2.5, step=0.05, group="Импульсная коробка")
+tolFrac = input.float(0.10, "Допуск зоны 0.5 (доля коробки)", minval=0.01, maxval=0.30, step=0.01, group="Откат и подтверждение")
+failFrac = input.float(0.85, "Отмена при провале (доля коробки)", minval=0.60, maxval=1.20, step=0.05, group="Откат и подтверждение")
+
+fastMaLen = input.int(50, "Быстрая EMA отбоя", minval=5, maxval=300, group="Фильтры входа")
+htfMaLen = input.int(2880, "Старшая EMA тренда (0 = выкл)", minval=0, maxval=10000, group="Фильтры входа")
+maxLegs = input.int(2, "Макс. колен подряд в 1 сторону", minval=1, maxval=10, group="Фильтры входа")
+
+slRetrace = input.float(0.75, "Stop-Loss (доля коробки)", minval=0.2, maxval=2.0, step=0.05, group="Выход")
+tpMult = input.float(1.25, "Take-Profit (× L)", minval=0.3, maxval=3.0, step=0.05, group="Выход")
+useTrail = input.bool(false, "Трейлинг-стоп вместо фикс. TP", group="Выход")
+
+fastMa = ta.ema(close, fastMaLen)
+htfMa = htfMaLen > 0 ? ta.ema(close, htfMaLen) : na
+plot(fastMa, "Fast EMA", color=color.blue, linewidth=1)
+plot(htfMa, "HTF EMA", color=color.orange, linewidth=2)
+
+// Causal ZigZag completing impulse boxes (0 -> 1) + rolling median L
+var int zzDir = 0
+var float zzStart = close
+var float zzExt = close
+var float curL = math.max(revPct * 1.4, 1.8)
+var amps = array.new_float(0)
+
+var int boxId = 0
+var int boxDir = 0
+var float boxStart = close
+var float boxEnd = close
+var float boxAmpL = 0.0
+
+if zzDir == 0
+    if high >= zzStart * (1.0 + revPct / 100.0)
+        zzDir := 1
+        zzExt := high
+    else if low <= zzStart * (1.0 - revPct / 100.0)
+        zzDir := -1
+        zzExt := low
+else if zzDir == 1
+    if high > zzExt
+        zzExt := high
+    else if low <= zzExt * (1.0 - revPct / 100.0)
+        float amp = (zzExt - zzStart) / zzStart * 100.0
+        boxId := boxId + 1
+        boxDir := 1
+        boxStart := zzStart
+        boxEnd := zzExt
+        boxAmpL := curL > 0.0 ? amp / curL : 1.0
+        array.push(amps, amp)
+        if array.size(amps) > zzCount
+            array.shift(amps)
+        curL := array.median(amps)
+        zzDir := -1
+        zzStart := zzExt
+        zzExt := low
+else
+    if low < zzExt
+        zzExt := low
+    else if high >= zzExt * (1.0 + revPct / 100.0)
+        float amp = (zzStart - zzExt) / zzStart * 100.0
+        boxId := boxId + 1
+        boxDir := -1
+        boxStart := zzStart
+        boxEnd := zzExt
+        boxAmpL := curL > 0.0 ? amp / curL : 1.0
+        array.push(amps, amp)
+        if array.size(amps) > zzCount
+            array.shift(amps)
+        curL := array.median(amps)
+        zzDir := 1
+        zzStart := zzExt
+        zzExt := high
+
+var int activeBoxId = -1
+var bool touchedMid = false
+var bool tradedBox = false
+var int sameDirLegs = 0
+var int lastDir = 0
+
+if boxId != activeBoxId
+    activeBoxId := boxId
+    touchedMid := false
+    tradedBox := false
+
+int trig = 0
+float slDist = 0.0
+float tpDist = 0.0
+
+if boxDir != 0 and not tradedBox and boxAmpL >= minImpL and boxAmpL <= 2.2
+    float mid = (boxStart + boxEnd) / 2.0
+    float span = math.abs(boxEnd - boxStart)
+    float tol = span * tolFrac
+    float inv = boxDir == 1 ? boxEnd - span * failFrac : boxEnd + span * failFrac
+    if (boxDir == 1 and low <= inv) or (boxDir == -1 and high >= inv)
+        tradedBox := true
+    else
+        if boxDir == 1 and low <= mid + tol
+            touchedMid := true
+        if boxDir == -1 and high >= mid - tol
+            touchedMid := true
+        if touchedMid
+            bool conf = boxDir == 1 ? (close > fastMa and close > open) : (close < fastMa and close < open)
+            bool htfOk = htfMaLen <= 0 or (not na(htfMa) and (boxDir == 1 ? close > htfMa : close < htfMa))
+            int legs = lastDir == boxDir ? sameDirLegs : 0
+            if conf and htfOk and legs < maxLegs and strategy.position_size == 0
+                trig := boxDir
+                slDist := math.max(close * 0.003, span * slRetrace)
+                tpDist := math.max(close * 0.005, (close * curL / 100.0) * tpMult)
+
+if trig == 1
+    int slTk = math.round(slDist / syminfo.mintick)
+    int tpTk = math.round(tpDist / syminfo.mintick)
+    int trAct = math.round((tpDist * 0.65) / syminfo.mintick)
+    int trOff = math.round((tpDist * 0.35) / syminfo.mintick)
+    strategy.entry("Long", strategy.long)
+    if useTrail
+        strategy.exit("ExitL", "Long", loss=slTk, trail_points=trAct, trail_offset=trOff, comment_loss="SL", comment_trailing="Trail")
+    else
+        strategy.exit("ExitL", "Long", loss=slTk, profit=tpTk, comment_loss="SL", comment_profit="TP")
+    tradedBox := true
+    sameDirLegs := lastDir == 1 ? sameDirLegs + 1 : 1
+    lastDir := 1
+
+if trig == -1
+    int slTk = math.round(slDist / syminfo.mintick)
+    int tpTk = math.round(tpDist / syminfo.mintick)
+    int trAct = math.round((tpDist * 0.65) / syminfo.mintick)
+    int trOff = math.round((tpDist * 0.35) / syminfo.mintick)
+    strategy.entry("Short", strategy.short)
+    if useTrail
+        strategy.exit("ExitS", "Short", loss=slTk, trail_points=trAct, trail_offset=trOff, comment_loss="SL", comment_trailing="Trail")
+    else
+        strategy.exit("ExitS", "Short", loss=slTk, profit=tpTk, comment_loss="SL", comment_profit="TP")
+    tradedBox := true
+    sameDirLegs := lastDir == -1 ? sameDirLegs + 1 : 1
+    lastDir := -1
