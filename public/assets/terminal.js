@@ -805,18 +805,12 @@
     tfSec() { const t = TFS.find((x) => x[0] === this.cfg.tf); return !t ? 60 : t[0] === 'D' ? 86400 : t[0] === 'W' ? 604800 : t[0] === 'M' ? 2592000 : +t[0] * 60; }
     tickCountdown() {
       const last = this.candles[this.candles.length - 1];
-      let y = null, ph = this.cv.clientHeight - 28;
-      if (!this.replay && last && this.main) {
-        try { y = this.main.priceToCoordinate(last.close); ph = this.chart.paneSize().height || ph; } catch { /* not ready */ }
-      }
       const end = last ? (last.time + this.tfSec()) * 1000 - Date.now() : 0;
-      if (this.replay || y === null || y < 0 || y > ph || end <= 0) { this.cntEl.classList.add('hidden'); return; }
+      if (this.replay || !last || end <= 0) { this.cntEl.classList.add('hidden'); return; }
       const s = Math.floor(end / 1000), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), ss = s % 60;
       this.cntEl.textContent = d > 0 ? d + 'д' : h > 0 ? h + ':' + String(m).padStart(2, '0') + ':' + String(ss).padStart(2, '0') : m + ':' + String(ss).padStart(2, '0');
       this.cntEl.classList.remove('hidden');
-      let top = Math.round(y) + 10;
-      if (top + 16 > ph) top = Math.max(0, Math.round(y) - 26);
-      this.cntEl.style.top = top + 'px';
+      this.cntEl.style.top = '0px';
       let rightVis = true, pw = 56;
       try {
         rightVis = this.chart.priceScale('right').options().visible !== false;
