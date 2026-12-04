@@ -19,7 +19,8 @@ if (str_starts_with($path, '/api/')) {
 header('Content-Type: text/html; charset=utf-8');
 header('Cache-Control: no-store'); // the page embeds asset versions; a stale cached page breaks the app
 header("Content-Security-Policy: default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' wss://stream.bybit.com; img-src 'self' data:");
-$html = (string) file_get_contents(dirname(__DIR__) . '/resources/terminal.html');
+$tpl = $path === '/tester' ? '/resources/tester.html' : '/resources/terminal.html';
+$html = (string) file_get_contents(dirname(__DIR__) . $tpl);
 // cache-busting by file mtime
 echo preg_replace_callback('#(/assets/[\w./-]+\.(?:js|css))"#', static function (array $m): string {
     $f = __DIR__ . $m[1];

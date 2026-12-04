@@ -12,7 +12,7 @@ use PMT\Core\Log;
 final class Tester
 {
     private const PERIOD_MIN = ['1' => 1, '3' => 3, '5' => 5, '15' => 15, '30' => 30, '60' => 60, '120' => 120, '240' => 240, '360' => 360, '720' => 720, 'D' => 1440, 'W' => 10080, 'M' => 43200];
-    private const MAX_BARS = 100000;
+    private const MAX_BARS = 220000;
 
     private static function prepareRun(int $uid, array $b): array
     {
@@ -86,6 +86,8 @@ final class Tester
 
     public static function run(int $uid, array $b): array
     {
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(65);
         $ctx = self::prepareRun($uid, $b);
         if (isset($ctx['err'])) {
             return $ctx['err'];
@@ -95,7 +97,7 @@ final class Tester
         $res = Scripts::exec([
             'mode' => 'run', 'lang' => 'pine', 'source' => $source, 'candles' => $candles, 'inputs' => (object) $inputs, 'extra' => (object) $extra,
             'symbol' => $sym, 'periodMin' => self::PERIOD_MIN[$tf], 'digits' => (int) $si['price_scale'], 'point' => (float) $si['tick_size'], 'tester' => (object) $tester,
-        ], 35);
+        ], 55);
         $ms = (int) ((microtime(true) - $t0) * 1000);
         if (!($res['ok'] ?? false) || !isset($res['strategy'])) {
             Log::write('tester', 'run failed: ' . ($res['error'] ?? '?'), $uid, ['script' => $scriptId], 'warn');
@@ -137,6 +139,8 @@ final class Tester
         if ($total < 2 || $total > 36) {
             throw new InvalidArgumentException("Количество комбинаций: {$total} (допустимо от 2 до 36)");
         }
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(65);
         $metric = (string) ($b['metric'] ?? 'netProfit');
         if (!in_array($metric, ['netProfit', 'profitFactor', 'sharpe', 'winRate', 'maxDrawdownPct'], true)) {
             $metric = 'netProfit';

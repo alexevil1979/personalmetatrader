@@ -436,3 +436,25 @@ body.nolegend .pane .ohlc{display:none}
 .sw-track::after{content:'';position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}
 .sw-row input:checked+.sw-track{background:var(--up);border-color:var(--up)}
 .sw-row input:checked+.sw-track::after{transform:translateX(16px)}
+/* standalone /tester page */
+body.tester-page{display:flex;flex-direction:column;height:100vh;overflow:hidden}
+.tp-head{display:flex;align-items:center;gap:10px;padding:7px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
+.tp-back{padding:4px 10px;border:1px solid var(--line);border-radius:4px;color:var(--txt);text-decoration:none;background:var(--bg);font-weight:600}
+.tp-back:hover{border-color:var(--acc);color:var(--acc)}
+.tp-body{display:flex;gap:12px;flex:1;min-height:0;padding:10px 14px}
+body.tester-page #testSide{width:320px;flex:none;border-right:1px solid var(--line);padding-right:12px}
+body.tester-page #tPanOver{display:flex;flex-direction:column;flex:1;min-height:0;gap:8px}
+body.tester-page #tPanOver.hidden{display:none}
+body.tester-page #tChart{flex:1;min-height:300px}
+body.tester-page .tpan{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column}
+body.tester-page .tpan.hidden{display:none}
+.preset-list{display:flex;flex-direction:column;gap:5px}
+.preset-btn{text-align:left;padding:7px 9px;border-radius:5px;display:flex;flex-direction:column;gap:2px;border:1px solid var(--line);background:var(--bg)}
+.preset-btn b{font-size:12px;color:var(--txt)}
+.preset-btn small{font-size:10.5px;color:var(--mut);line-height:1.25}
+.preset-btn.on,.preset-btn:hover{border-color:var(--acc)}
+.preset-btn.on{background:color-mix(in srgb,var(--acc) 12%,var(--bg))}
+.perf-tbl{width:100%;border-collapse:collapse}
+.perf-tbl th,.perf-tbl td{padding:5px 8px;border-bottom:1px solid var(--line);text-align:right;font-size:12px}
+.perf-tbl th:first-child,.perf-tbl td:first-child{text-align:left;color:var(--mut)}
+.perf-tbl th{background:var(--panel);color:var(--mut);position:sticky;top:0}

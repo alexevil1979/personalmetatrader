@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тестер стратегий — PersonalMetaTrader</title>
+<link rel="stylesheet" href="/assets/terminal.css">
+<script src="/assets/theme_init.js"></script>
+</head>
+<body class="tester-page">
+<header class="tp-head">
+  <a href="/" class="tp-back">← Графики</a>
+  <span class="brand">PMT · Тестер стратегий</span>
+  <span id="testMsg" style="font-size:12px"></span>
+  <span class="grow"></span>
+  <select id="tTheme" title="Тема"><option value="dark">Тёмная</option><option value="light">Светлая</option></select>
+  <span id="tUser" style="color:var(--mut);font-size:12px"></span>
+</header>
+
+<div class="tp-body">
+  <aside id="testSide">
+    <div class="sub" style="margin-top:0;border-top:none;padding-top:0">Найденные пресеты (BTCUSDT M5)</div>
+    <div id="tPresets" class="preset-list">
+      <button type="button" class="preset-btn" data-preset="p1">
+        <b>Пресет 1 · SMA(200) Ретест + Разворот</b>
+        <small>Макс. доходность · SL 2.5% · IS PF 2.32 · OOS PF 1.51</small>
+      </button>
+      <button type="button" class="preset-btn" data-preset="p2">
+        <b>Пресет 2 · EMA(150, hlc3) Ретест + 1:2</b>
+        <small>Низкая просадка · SL 2.5% / TP 5.0% · OOS PF 1.18</small>
+      </button>
+      <button type="button" class="preset-btn" data-preset="base">
+        <b>Сравнение · Исходная WMA(24)</b>
+        <small>Прежние параметры (для контраста комиссий и пилы на M5)</small>
+      </button>
+    </div>
+
+    <div class="sub">Конфигурация запуска</div>
+    <label>Стратегия <select id="tScript"></select></label>
+    <label>Рынок <select id="tCat"><option value="linear">USDT/USDC Perp</option><option value="spot">Spot</option><option value="inverse">Inverse</option></select></label>
+    <label>Символ <input id="tSym" value="BTCUSDT" placeholder="BTCUSDT"></label>
+    <label>Таймфрейм <select id="tTf"></select></label>
+    <label>Период <select id="tPeriod"><option value="30">30 дней</option><option value="90">90 дней</option><option value="180">180 дней</option><option value="365">1 год</option><option value="730" selected>2 года (макс M5 · OOS)</option><option value="1095">3 года</option><option value="1825">5 лет</option><option value="all">Вся история (до 220к баров)</option></select></label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+      <label>Капитал <input id="tCap" type="number" value="10000" placeholder="из скрипта"></label>
+      <label>Комиссия % <input id="tComm" type="number" step="any" value="0.055" placeholder="из скрипта"></label>
+    </div>
+    <label>Проскальзывание (тиков) <input id="tSlip" type="number" step="any" value="0" placeholder="0"></label>
+
+    <div class="sub">Параметры стратегии</div>
+    <div id="tInputs"></div>
+    <button id="tRun" class="btnpri" type="button" style="width:100%;margin-top:4px">▶ Запустить тест</button>
+
+    <div class="sub">История тестов</div>
+    <div id="tHist"></div>
+  </aside>
+
+  <main id="testMain">
+    <div class="dlgrow" style="margin-bottom:2px">
+      <div id="testTabs" class="symtabs" style="padding:0;border:none">
+        <button data-tt="over" class="on">Обзор и кривая</button>
+        <button data-tt="perf">Сводка и месяцы</button>
+        <button data-tt="trades">Список сделок</button>
+        <button data-tt="props">Свойства</button>
+        <button data-tt="opt">Оптимизация</button>
+      </div>
+      <span class="grow"></span>
+      <button id="tPctMode" type="button" title="Переключить шкалу кривой: $ или %">$ / %</button>
+      <button id="tCsvBtn" type="button" title="Экспорт сделок в CSV">CSV</button>
+    </div>
+    <div id="tPanOver" class="tpan"><div id="tMetrics" class="mgrid"></div><div id="tChart"></div></div>
+    <div id="tPanPerf" class="tpan hidden"><div id="tPerfTable"></div></div>
+    <div id="tPanTrades" class="tpan hidden"><div id="tTrades"></div></div>
+    <div id="tPanProps" class="tpan hidden"><div id="tProps"></div></div>
+    <div id="tPanOpt" class="tpan hidden">
+      <div class="opt-bar">
+        <label>Параметр 1 <select id="tOptP1"></select></label>
+        <label>Мин <input id="tOptMin1" type="number" step="any" value="5"></label>
+        <label>Макс <input id="tOptMax1" type="number" step="any" value="25"></label>
+        <label>Шаг <input id="tOptStep1" type="number" step="any" value="5"></label>
+        <label>Параметр 2 <select id="tOptP2"><option value="">— нет —</option></select></label>
+        <label>Мин <input id="tOptMin2" type="number" step="any" value="10"></label>
+        <label>Макс <input id="tOptMax2" type="number" step="any" value="30"></label>
+        <label>Шаг <input id="tOptStep2" type="number" step="any" value="10"></label>
+        <label>Метрика <select id="tOptMetric"><option value="netProfit">Net Profit</option><option value="profitFactor">Profit Factor</option><option value="sharpe">Sharpe</option><option value="winRate">Win Rate</option><option value="maxDrawdownPct">Min Drawdown</option></select></label>
+        <button id="tOptRun" class="btnpri" type="button">Оптимизировать</button>
+      </div>
+      <div id="tOptOut" style="flex:1;overflow:auto"><div style="padding:12px;color:var(--mut)">Выберите 1–2 числовых параметра и нажмите «Оптимизировать» (до 36 комбинаций за прогон). Клик по строке применит параметры.</div></div>
+    </div>
+  </main>
+</div>
+
+<script src="/assets/vendor/lightweight-charts.js"></script>
+<script src="/assets/tester.js"></script>
+</body>
+</html>

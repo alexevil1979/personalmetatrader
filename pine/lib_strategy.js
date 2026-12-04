@@ -24,7 +24,7 @@ reg('strategy', SP, {}, (P) => (s, a, n) => {
 });
 const need = (P, w) => { if (!P.broker) throw new Error(`${w}: strategy() must be declared first`); return P.broker; };
 const dirOf = (d, w) => { if (d === 'long') return 1; if (d === 'short') return -1; throw new Error(`${w}: direction must be strategy.long or strategy.short`); };
-const NA = (x) => (x === undefined || (typeof x === 'number' && Number.isNaN(x)) ? undefined : x);
+const NA = (x) => { const v = val(x); return v === undefined || (typeof v === 'number' && Number.isNaN(v)) ? undefined : v; };
 const orderFn = (kind) => (P) => (s, a, n) => {
   const g = (name, i) => (n[name] !== undefined ? n[name] : a[i]);
   if (g('when', 9) === false) return;
@@ -54,4 +54,3 @@ for (const ns of ['closedtrades', 'opentrades']) {
   acc(ns, 'commission', (t) => t.commission ?? t.commIn); acc(ns, 'profit', (t) => t.net ?? 0);
 }
 acc('closedtrades', 'exit_price', (t) => t.exitPrice); acc('closedtrades', 'exit_bar_index', (t) => t.exitBar);
-void val;

@@ -403,8 +403,8 @@ final class Market
         return $all;
     }
 
-    /** Candles within [fromSec, toSec] (ascending), at most $max, DB-first when backfilled or paged via cache-aware candles(). */
-    public static function candlesRange(string $category, string $symbol, string $tf, int $fromSec, int $toSec, int $max = 100000): array
+    /** Candles within [fromSec, toSec] (ascending), latest $max bars, DB-first when backfilled or paged via cache-aware candles(). */
+    public static function candlesRange(string $category, string $symbol, string $tf, int $fromSec, int $toSec, int $max = 220000): array
     {
         $sid = self::symbolId($category, $symbol);
         $step = self::TF[$tf] * 1000;
@@ -412,9 +412,12 @@ final class Market
         if ($sync && (int) $sync['backfill_done'] === 1 && $sync['latest_ms'] !== null) {
             $tol = max($step * 2, 86400000);
             if ((int) $sync['latest_ms'] >= $toSec * 1000 - $tol) {
+                $lim = max(1, min(250000, $max));
                 $st = Db::pdo()->prepare(
-                    'SELECT open_time, open, high, low, close, volume FROM market_candles
-                     WHERE symbol_id=? AND tf=? AND open_time>=? AND open_time<=? ORDER BY open_time ASC LIMIT ' . max(1, min(100000, $max))
+                    "SELECT * FROM (
+                        SELECT open_time, open, high, low, close, volume FROM market_candles
+                        WHERE symbol_id=? AND tf=? AND open_time>=? AND open_time<=? ORDER BY open_time DESC LIMIT {$lim}
+                    ) t ORDER BY open_time ASC"
                 );
                 $st->execute([$sid, $tf, $fromSec * 1000, $toSec * 1000]);
                 return self::format($st->fetchAll());

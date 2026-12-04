@@ -52,7 +52,7 @@ assert.ok(rBase.plots.length >= 1, 'PINE_TEMPLATE should plot SMA');
 assert.ok(rBase.labels.length > 0, 'PINE_TEMPLATE should emit crossover labels');
 
 const keys = Object.keys(sandbox.PINE_PRO_TEMPLATES);
-assert.strictEqual(keys.length, 7, 'Expected 7 PINE_PRO_TEMPLATES');
+assert.strictEqual(keys.length, 8, 'Expected 8 PINE_PRO_TEMPLATES');
 
 for (const k of keys) {
   const [title, code] = sandbox.PINE_PRO_TEMPLATES[k];
@@ -60,9 +60,11 @@ for (const k of keys) {
   assert.ok(r.ok, `Template ${k} (${title}) failed: ${r.error} (line ${r.line})`);
   assert.ok(r.info, `Template ${k} missing info`);
 
-  if (k === 'ema_cross' || k === 'rsi_trail' || k === 'pivot_brk') {
+  if (k === 'ema_cross' || k === 'rsi_trail' || k === 'pivot_brk' || k === 'ma_cross_2bar_strat') {
     assert.strictEqual(r.info.isStrategy, true, `${k} must be a strategy`);
-    assert.ok(r.strategy && r.strategy.trades.length > 0, `${k} should produce trades`);
+    if (k !== 'ma_cross_2bar_strat') {
+      assert.ok(r.strategy && r.strategy.trades.length > 0, `${k} should produce trades`);
+    }
     const m = r.strategy.metrics;
     assert.ok(Number.isFinite(m.netProfit) && Number.isFinite(m.winRate) && Number.isFinite(m.maxDrawdownPct), `${k} metrics must be finite`);
   } else if (k === 'supertrend_al') {
@@ -164,7 +166,30 @@ assert.strictEqual(rMa2Custom.plots[0].width, 3, 'maWidth override must apply to
 // bar 36 closes > MA so retestSameSide=true skips bar 36; bar 38+39+40 fails strict consecutive up (bar 39 red) => 0 breakout & 0 retest on that fixture.
 assert.strictEqual(rMa2Custom.labels.length, 0, 'Custom strict/hidden options must filter accordingly');
 
-console.log(`OK all 8 built-in Pine v5 templates executed cleanly (${keys.join(', ')})`);
+const ma2StratCode = fs.readFileSync(path.join(__dirname, '..', 'pine', 'samples', 'ma_cross_2bar_strategy.pine'), 'utf8');
+const oscM5 = makeOscCandles(600).map((c, idx) => ({ ...c, time: baseT + idx * 300 }));
+const rStrat1 = run({
+  source: ma2StratCode,
+  candles: oscM5,
+  inputs: { maType: 'SMA', len: 50, maSrc: 'close', confirmBars: 2, onlyDirCandles: true, requireConsecutive: false, retestMinAway: 1, retestMaxMin: 90, retestSameSide: false, entryMode: 'Ретест MA', slPct: 2.5, tpPct: 0, reverseOnOpp: true },
+  symbol: 'BTCUSDT',
+  periodMin: 5,
+  point: 0.01,
+  extra: {},
+});
+assert.ok(rStrat1.ok && rStrat1.strategy && rStrat1.strategy.trades.length > 0, 'ma_cross_2bar_strategy Preset 1-style run should produce trades');
+const rStrat2 = run({
+  source: ma2StratCode,
+  candles: oscM5,
+  inputs: { maType: 'EMA', len: 50, maSrc: 'hlc3', confirmBars: 2, onlyDirCandles: true, requireConsecutive: false, retestMinAway: 1, retestMaxMin: 90, retestSameSide: false, entryMode: 'Ретест MA', slPct: 2.5, tpPct: 5.0, reverseOnOpp: false },
+  symbol: 'BTCUSDT',
+  periodMin: 5,
+  point: 0.01,
+  extra: {},
+});
+assert.ok(rStrat2.ok && rStrat2.strategy && rStrat2.strategy.trades.length > 0, 'ma_cross_2bar_strategy Preset 2-style SL/TP run should produce trades');
+
+console.log(`OK all 9 built-in Pine v5 templates executed cleanly (${keys.join(', ')})`);
 
 // ---- 2) TA Rating Engine (20 signals: 8 oscillators + 12 MAs) ----
 assert.strictEqual(computeTaSummary(osc.slice(0, 10), PMTInd), null, 'returns null on < 25 candles');
