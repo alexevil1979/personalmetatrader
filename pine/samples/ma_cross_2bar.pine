@@ -56,7 +56,7 @@ if not na(ma)
             if not onlyDirCandles or close < open
                 dnCount := dnCount + 1
             if dnCount >= confirmBars
-                label.new(bar_index, high, "▼", style=label.style_label_down, color=color.new(color.red, 58), textcolor=color.white, yloc=yloc.abovebar, tooltip="Пробой MA")
+                label.new(bar_index, high, "▼", style=label.style_label_down, color=color.new(color.red, 15), textcolor=color.white, yloc=yloc.abovebar, tooltip="Пробой MA")
                 side := -1
                 armedDown := false
                 dnCount := 0
@@ -75,7 +75,7 @@ if not na(ma)
             if not onlyDirCandles or close > open
                 upCount := upCount + 1
             if upCount >= confirmBars
-                label.new(bar_index, low, "▲", style=label.style_label_up, color=color.new(color.green, 58), textcolor=color.white, yloc=yloc.belowbar, tooltip="Пробой MA")
+                label.new(bar_index, low, "▲", style=label.style_label_up, color=color.new(color.green, 15), textcolor=color.white, yloc=yloc.belowbar, tooltip="Пробой MA")
                 side := 1
                 armedUp := false
                 upCount := 0
