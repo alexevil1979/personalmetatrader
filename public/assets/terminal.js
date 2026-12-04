@@ -678,6 +678,19 @@
         }
       });
       this.chart.timeScale().subscribeVisibleTimeRangeChange((tr) => syncRangeFrom(this, tr));
+      this.cv.addEventListener('dblclick', (e) => {
+        if (tool !== 'cursor' || rulerMode || this.indHidden || (window.PMTTrade && PMTTrade.isPickingReplay())) return;
+        const rc = this.cv.getBoundingClientRect();
+        const x = e.clientX - rc.left, y = e.clientY - rc.top;
+        let lw = 0, rw = 56;
+        try { lw = this.chart.priceScale('left').width() || 0; rw = this.chart.priceScale('right').width() || 56; } catch { /* ignore */ }
+        if (x < lw || x > rc.width - rw || y > rc.height - 26) return;
+        const hit = this.hitIndicator(x, y);
+        if (!hit) return;
+        e.stopPropagation();
+        const pi = panes.indexOf(this); if (pi >= 0 && pi !== active) setActive(pi);
+        openIndForUid(hit.uid);
+      });
       this.el.addEventListener('mousedown', () => setActive(panes.indexOf(this)));
       this.applyTheme(); this.buildSeries();
       this.load();
@@ -1175,6 +1188,77 @@
         this.subPovs.push(sub);
       }
       return sep ? 'sep' : null;
+    }
+    hitIndicator(x, y) {
+      if (!this.chart || !this.ind.length) return null;
+      const ts = this.chart.timeScale();
+      let tAt = null;
+      try {
+        const lg = ts.coordinateToLogical(x);
+        if (lg !== null && this.candles.length) {
+          const ci = Math.max(0, Math.min(this.candles.length - 1, Math.round(lg - this.dw.off())));
+          tAt = this.candles[ci].time;
+        }
+      } catch { /* ignore */ }
+      const segDist = (px, py, x1, y1, x2, y2) => {
+        const dx = x2 - x1, dy = y2 - y1, l2 = dx * dx + dy * dy;
+        const t = l2 > 0 ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / l2)) : 0;
+        return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+      };
+      const paneTop = (k) => {
+        let top = 0;
+        for (let i = 0; i < k; i++) { try { top += this.chart.paneSize(i).height || 0; } catch { /* ignore */ } }
+        return top;
+      };
+      let best = null, bestD = 10;
+      for (const it of this.ind) {
+        if (it.inst.visible === false) continue;
+        let pH = 0;
+        try { pH = this.chart.paneSize(it.pane).height || 0; } catch { /* ignore */ }
+        const pTop = paneTop(it.pane);
+        if (pH <= 0 || y < pTop - 10 || y > pTop + pH + 10) continue;
+        const ly = y - pTop;
+        const list = Object.values(it.series).concat(it.lv || []);
+        for (const s of list) {
+          let data; try { data = s.data(); } catch { continue; }
+          if (!data || !data.length) continue;
+          let i0 = 0, i1 = data.length - 1;
+          if (data.length > 10) {
+            if (tAt === null) continue;
+            let lo = 0, hi = data.length - 1;
+            while (lo < hi) { const mid = (lo + hi) >> 1; if (data[mid].time < tAt) lo = mid + 1; else hi = mid; }
+            i0 = Math.max(0, lo - 4); i1 = Math.min(data.length - 1, lo + 4);
+          }
+          let prev = null;
+          for (let j = i0; j <= i1; j++) {
+            const pt = data[j];
+            if (!pt || pt.value === undefined || pt.value === null) { prev = null; continue; }
+            const px = ts.timeToCoordinate(pt.time), py = s.priceToCoordinate(pt.value);
+            if (px === null || py === null) { prev = null; continue; }
+            const d = prev ? segDist(x, ly, prev.x, prev.y, px, py) : Math.hypot(x - px, ly - py);
+            if (d <= bestD) { bestD = d; best = it.inst; }
+            prev = { x: px, y: py };
+          }
+        }
+        if (it.mql && it.res && Array.isArray(it.res.lines) && it.res.lines.length) {
+          const refS = it.pane === 0 ? this.main : Object.values(it.series)[0];
+          const times = it.res.times || [];
+          const xToPx = (xv, xloc) => {
+            const tm = xloc === 'bar_time' ? Math.floor(xv / 1000) : times[Math.round(xv)];
+            return tm !== undefined ? ts.timeToCoordinate(tm) : null;
+          };
+          if (refS) {
+            for (const ln of it.res.lines) {
+              const x1 = xToPx(ln.x1, ln.xloc), x2 = xToPx(ln.x2, ln.xloc);
+              const y1 = refS.priceToCoordinate(ln.y1), y2 = refS.priceToCoordinate(ln.y2);
+              if (x1 === null || x2 === null || y1 === null || y2 === null) continue;
+              const d = segDist(x, ly, x1, y1, x2, y2);
+              if (d <= bestD) { bestD = d; best = it.inst; }
+            }
+          }
+        }
+      }
+      return best;
     }
     col(inst, o) { return (inst.style && inst.style.colors && inst.style.colors[o.k]) || o.color; }
     buildItem(it, def) {
@@ -2067,17 +2151,27 @@ if showLabels and ta.crossunder(close, ma)
     bb_fill: ['Bollinger Bands + Fill', `//@version=5\nindicator("Bollinger Fill", overlay=true)\nlen = input.int(20, "Length")\nmult = input.float(2.0, "StdDev", step=0.1)\n[mid, upper, lower] = ta.bb(close, len, mult)\npu = plot(upper, "Upper", color=color.blue)\npm = plot(mid, "Basis", color=color.orange)\npl = plot(lower, "Lower", color=color.blue)\nfill(pu, pl, color=color.new(color.blue, 88))\n`],
     macd_bar: ['MACD + Barcolor', `//@version=5\nindicator("MACD ColorBars", overlay=false)\n[m, sig, hist] = ta.macd(close, 12, 26, 9)\nhplot = plot(hist, "Hist", style=plot.style_columns, color=hist >= 0 ? color.green : color.red)\nplot(m, "MACD", color=color.blue)\nplot(sig, "Signal", color=color.orange)\nhline(0, "Zero", color=color.gray)\nbarcolor(hist >= 0 ? color.green : color.red)\n`],
     pivot_brk: ['Pivot Breakout Strategy', `//@version=5\nstrategy("Pivot Breakout", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=40)\nleft = input.int(5, "Pivot Left")\nright = input.int(3, "Pivot Right")\nhi = ta.highest(high, left + right)\nlo = ta.lowest(low, left + right)\nplot(hi[1], "Res", color=color.red)\nplot(lo[1], "Sup", color=color.green)\nif close > hi[1]\n    strategy.entry("BrkL", strategy.long)\nif close < lo[1]\n    strategy.entry("BrkS", strategy.short)\n`],
-    ma_cross_2bar: ['MA Cross 2-Bar Confirm (WMA 24)', `//@version=5\nindicator("MA Cross 2-Bar Confirm", overlay=true, max_labels_count=50000)\nmaType = input.string("WMA", "Тип MA", options=["WMA", "EMA", "SMA", "RMA"])\nlen = input.int(24, "Период MA", minval=1)\nconfirmBars = input.int(2, "Свечей подтверждения", minval=1, maxval=10)\nonlyDirCandles = input.bool(true, "Только свечи в сторону пробоя")\nretestMinAway = input.int(3, "Свечей отрыва от MA", minval=0, maxval=50)\nretestMaxMin = input.int(60, "Окно возврата к MA (мин)", minval=5, maxval=1440)\nw = ta.wma(close, len)\ne = ta.ema(close, len)\ns = ta.sma(close, len)\nr = ta.rma(close, len)\nma = maType == "EMA" ? e : maType == "SMA" ? s : maType == "RMA" ? r : w\nplot(ma, "MA", color=color.blue, linewidth=2)\nvar int side = 0\nvar bool armedDown = false\nvar bool armedUp = false\nvar int dnCount = 0\nvar int upCount = 0\nvar int waitRetest = 0\nvar int firstSigTime = 0\nvar int awayBars = 0\nif not na(ma)\n    if waitRetest != 0\n        if time - firstSigTime > retestMaxMin * 60000\n            waitRetest := 0\n            awayBars := 0\n        else\n            if high >= ma and low <= ma\n                if awayBars >= retestMinAway\n                    if waitRetest == -1\n                        label.new(bar_index, high, "▼", style=label.style_label_down, color=color.red, textcolor=color.white, yloc=yloc.abovebar, tooltip="Ретест MA")\n                    else\n                        label.new(bar_index, low, "▲", style=label.style_label_up, color=color.green, textcolor=color.white, yloc=yloc.belowbar, tooltip="Ретест MA")\n                    waitRetest := 0\n                    awayBars := 0\n                else\n                    awayBars := 0\n            else\n                if (waitRetest == -1 and high < ma) or (waitRetest == 1 and low > ma)\n                    awayBars := awayBars + 1\n                else\n                    awayBars := 0\n    if close < ma\n        if side == 0\n            side := -1\n        armedUp := false\n        upCount := 0\n        if side == 1 and not armedDown\n            armedDown := true\n            dnCount := 0\n        if armedDown\n            if not onlyDirCandles or close < open\n                dnCount := dnCount + 1\n            if dnCount >= confirmBars\n                label.new(bar_index, high, "▼", style=label.style_label_down, color=color.new(color.red, 15), textcolor=color.white, yloc=yloc.abovebar, tooltip="Пробой MA")\n                side := -1\n                armedDown := false\n                dnCount := 0\n                waitRetest := -1\n                firstSigTime := time\n                awayBars := 0\n    else if close > ma\n        if side == 0\n            side := 1\n        armedDown := false\n        dnCount := 0\n        if side == -1 and not armedUp\n            armedUp := true\n            upCount := 0\n        if armedUp\n            if not onlyDirCandles or close > open\n                upCount := upCount + 1\n            if upCount >= confirmBars\n                label.new(bar_index, low, "▲", style=label.style_label_up, color=color.new(color.green, 15), textcolor=color.white, yloc=yloc.belowbar, tooltip="Пробой MA")\n                side := 1\n                armedUp := false\n                upCount := 0\n                waitRetest := 1\n                firstSigTime := time\n                awayBars := 0\n`],
+    ma_cross_2bar: ['MA Cross 2-Bar Confirm (WMA 24)', `//@version=5\nindicator("MA Cross 2-Bar Confirm", overlay=true, max_labels_count=50000)\nmaType = input.string("WMA", "Тип MA", options=["WMA", "EMA", "SMA", "RMA"], group="Линия MA")\nlen = input.int(24, "Период MA", minval=1, maxval=500, group="Линия MA")\nmaSrc = input.string("close", "Источник цены", options=["close", "open", "high", "low", "hl2", "hlc3", "ohlc4"], group="Линия MA")\nmaColor = input.color(color.blue, "Цвет линии MA", group="Линия MA")\nmaWidth = input.int(2, "Толщина линии MA", minval=1, maxval=5, group="Линия MA")\nshowBreakout = input.bool(true, "Показывать 1-ю стрелку (Пробой MA)", group="Пробой MA (1-я стрелка)")\nconfirmBars = input.int(2, "Свечей подтверждения", minval=1, maxval=10, group="Пробой MA (1-я стрелка)")\nonlyDirCandles = input.bool(true, "Только свечи в сторону пробоя", group="Пробой MA (1-я стрелка)")\nrequireConsecutive = input.bool(false, "Свечи строго подряд (сброс на встречной)", group="Пробой MA (1-я стрелка)")\nfirstTransp = input.int(15, "Прозрачность 1-й стрелки (%)", minval=0, maxval=90, group="Пробой MA (1-я стрелка)")\nshowRetest = input.bool(true, "Показывать 2-ю стрелку (Ретест MA)", group="Ретест MA (2-я стрелка)")\nretestMinAway = input.int(3, "Свечей отрыва от MA", minval=0, maxval=50, group="Ретест MA (2-я стрелка)")\nretestMaxMin = input.int(60, "Окно возврата к MA (мин)", minval=5, maxval=1440, group="Ретест MA (2-я стрелка)")\nretestSameSide = input.bool(false, "Ретест: закрытие со своей стороны MA", group="Ретест MA (2-я стрелка)")\nupColor = input.color(color.green, "Цвет стрелки вверх (▲)", group="Оформление стрелок")\ndnColor = input.color(color.red, "Цвет стрелки вниз (▼)", group="Оформление стрелок")\nsrcVal = maSrc == "open" ? open : maSrc == "high" ? high : maSrc == "low" ? low : maSrc == "hl2" ? hl2 : maSrc == "hlc3" ? hlc3 : maSrc == "ohlc4" ? ohlc4 : close\nw = ta.wma(srcVal, len)\ne = ta.ema(srcVal, len)\ns = ta.sma(srcVal, len)\nr = ta.rma(srcVal, len)\nma = maType == "EMA" ? e : maType == "SMA" ? s : maType == "RMA" ? r : w\nplot(ma, "MA", color=maColor, linewidth=maWidth)\nvar int side = 0\nvar bool armedDown = false\nvar bool armedUp = false\nvar int dnCount = 0\nvar int upCount = 0\nvar int waitRetest = 0\nvar int firstSigTime = 0\nvar int awayBars = 0\nif not na(ma)\n    if waitRetest != 0\n        if time - firstSigTime > retestMaxMin * 60000\n            waitRetest := 0\n            awayBars := 0\n        else\n            if high >= ma and low <= ma\n                if awayBars >= retestMinAway and (not retestSameSide or (waitRetest == -1 and close <= ma) or (waitRetest == 1 and close >= ma))\n                    if showRetest\n                        if waitRetest == -1\n                            label.new(bar_index, high, "▼", style=label.style_label_down, color=dnColor, textcolor=color.white, yloc=yloc.abovebar, tooltip="Ретест MA")\n                        else\n                            label.new(bar_index, low, "▲", style=label.style_label_up, color=upColor, textcolor=color.white, yloc=yloc.belowbar, tooltip="Ретест MA")\n                    waitRetest := 0\n                    awayBars := 0\n                else\n                    awayBars := 0\n            else\n                if (waitRetest == -1 and high < ma) or (waitRetest == 1 and low > ma)\n                    awayBars := awayBars + 1\n                else\n                    awayBars := 0\n    if close < ma\n        if side == 0\n            side := -1\n        armedUp := false\n        upCount := 0\n        if side == 1 and not armedDown\n            armedDown := true\n            dnCount := 0\n        if armedDown\n            if not onlyDirCandles or close < open\n                dnCount := dnCount + 1\n            else if requireConsecutive\n                dnCount := 0\n            if dnCount >= confirmBars\n                if showBreakout\n                    label.new(bar_index, high, "▼", style=label.style_label_down, color=color.new(dnColor, firstTransp), textcolor=color.white, yloc=yloc.abovebar, tooltip="Пробой MA")\n                side := -1\n                armedDown := false\n                dnCount := 0\n                waitRetest := -1\n                firstSigTime := time\n                awayBars := 0\n    else if close > ma\n        if side == 0\n            side := 1\n        armedDown := false\n        dnCount := 0\n        if side == -1 and not armedUp\n            armedUp := true\n            upCount := 0\n        if armedUp\n            if not onlyDirCandles or close > open\n                upCount := upCount + 1\n            else if requireConsecutive\n                upCount := 0\n            if upCount >= confirmBars\n                if showBreakout\n                    label.new(bar_index, low, "▲", style=label.style_label_up, color=color.new(upColor, firstTransp), textcolor=color.white, yloc=yloc.belowbar, tooltip="Пробой MA")\n                side := 1\n                armedUp := false\n                upCount := 0\n                waitRetest := 1\n                firstSigTime := time\n                awayBars := 0\n`],
   };
   let mqlSel = null, mqlInfo = null, codeEd = null, conLogs = [];
   const mqlMsg = (t, bad) => { const el = $('#mqlMsg'); el.textContent = t || ''; el.className = bad ? 'dn' : 'up'; };
   const resizeCharts = () => panes.forEach((p) => p.chart.resize(p.cv.clientWidth, p.cv.clientHeight));
-  function renderMqlInput(q, cur, attr) {
+  function renderMqlInput(q, cur, attr, asRow = false) {
+    const lbl = esc(q.title || q.name);
+    let ctrl;
     if (q.options && q.options.length) {
-      return `<label>${esc(q.title || q.name)} <select ${attr} data-k="${q.kind}">${q.options.map((o) => `<option value="${esc(o)}"${String(o) === String(cur) ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`;
+      ctrl = `<select ${attr} data-k="${q.kind}">${q.options.map((o) => `<option value="${esc(o)}"${String(o) === String(cur) ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`;
+    } else if (q.kind === 'bool') {
+      ctrl = `<input type="checkbox" ${attr} data-k="bool" ${cur ? 'checked' : ''}>`;
+    } else if (q.kind === 'color') {
+      const hex = /^#[0-9a-f]{6}$/i.test(String(cur || '')) ? String(cur) : '#2962FF';
+      ctrl = `<input type="color" ${attr} data-k="color" value="${esc(hex)}">`;
+    } else {
+      const rng = (q.min !== undefined && q.min !== null ? ` min="${q.min}"` : '') + (q.max !== undefined && q.max !== null ? ` max="${q.max}"` : '');
+      const stp = q.step !== undefined && q.step !== null ? q.step : (q.kind === 'int' ? 1 : 'any');
+      ctrl = `<input type="${q.kind === 'string' ? 'text' : 'number'}" step="${stp}"${rng} ${attr} data-k="${q.kind}" value="${esc(cur ?? '')}">`;
     }
-    if (q.kind === 'bool') return `<label>${esc(q.title || q.name)} <input type="checkbox" ${attr} data-k="bool" ${cur ? 'checked' : ''}></label>`;
-    return `<label>${esc(q.title || q.name)} <input type="${q.kind === 'string' ? 'text' : 'number'}" step="any" ${attr} data-k="${q.kind}" value="${esc(cur)}"></label>`;
+    return asRow ? `<label class="ic-row"><span>${lbl}</span>${ctrl}</label>` : `<label>${lbl} ${ctrl}</label>`;
   }
   function logConsole(src, lvl, msg, line) {
     conLogs.unshift({ ts: new Date().toTimeString().slice(0, 8), src, lvl, msg: String(msg), line: line || null });
@@ -2479,11 +2573,73 @@ if showLabels and ta.crossunder(close, ma)
 
   // ---------- indicators catalog dialog & templates ----------
   const tplAll = () => store.get('tpl', {});
-  let indTab = 'all', userScriptsCache = null;
-  function openIndForUid(uid) {
-    indTab = 'active';
-    $('#indDlg').classList.remove('hidden');
-    renderInd(uid);
+  let indTab = 'all', userScriptsCache = null, icTarget = null;
+  function readMqlControlVal(el) {
+    const k = el.dataset.k;
+    if (k === 'bool') return el.checked;
+    if (k === 'string' || k === 'color') return el.value;
+    return k === 'int' ? parseInt(el.value, 10) : parseFloat(el.value);
+  }
+  function renderIndCfg(pane, inst, loadingDesc = false) {
+    const d = inst.type === 'mql' ? null : PMTInd.REG[inst.type];
+    $('#icTitle').textContent = (inst.type === 'mql' ? inst.name : (d && d.name)) || inst.type;
+    $('#icSub').textContent = `${pane.cfg.symbol} · ${pane.tfLabel()}`;
+    let html = `<label class="ic-row"><span>Показывать на графике</span><input type="checkbox" data-ic-vis ${inst.visible !== false ? 'checked' : ''}></label>`;
+    if (inst.type === 'mql') {
+      const inputs = (inst.meta && inst.meta.inputs) || [];
+      if (inputs.length) {
+        let curGrp = '';
+        inputs.forEach((q) => {
+          const grp = q.group || '';
+          if (grp && grp !== curGrp) { curGrp = grp; html += `<div class="ic-grp">${esc(grp)}</div>`; }
+          const valCur = inst.params && q.name in inst.params ? inst.params[q.name] : q.default;
+          html += renderMqlInput(q, valCur, `data-ic-mp="${esc(q.name)}"`, true);
+        });
+      } else {
+        html += `<div style="color:var(--mut);font-size:12px;padding:8px 0">${loadingDesc ? 'Загрузка параметров…' : 'У этого индикатора нет входных параметров.'}</div>`;
+      }
+    } else if (d) {
+      if (d.params && d.params.length) {
+        html += '<div class="ic-grp">Параметры</div>' + d.params.map((q) => q.type === 'select'
+          ? `<label class="ic-row"><span>${esc(q.label)}</span><select data-ic-p="${q.k}">${q.options.map((o) => `<option${o === inst.params[q.k] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select></label>`
+          : `<label class="ic-row"><span>${esc(q.label)}</span><input type="number" step="${q.step || 1}" value="${esc(inst.params[q.k])}" data-ic-p="${q.k}"></label>`).join('');
+      }
+      html += '<div class="ic-grp">Стиль</div>' + d.outputs.map((o) =>
+        `<label class="ic-row"><span>${esc(o.label)}</span><input type="color" value="${esc((inst.style && inst.style.colors && inst.style.colors[o.k]) || o.color)}" data-ic-c="${o.k}"></label>`
+      ).join('') + `<label class="ic-row"><span>Толщина линии</span><input type="number" min="1" max="5" value="${(inst.style && inst.style.width) || 1}" data-ic-w></label>`;
+    }
+    $('#icBody').innerHTML = html;
+  }
+  async function openIndForUid(uid) {
+    const p = panes[active];
+    const inst = p && p.cfg.indicators.find((x) => x.uid === uid);
+    if (!inst) return;
+    icTarget = { pane: p, uid };
+    const loading = inst.type === 'mql' && !(inst.meta && inst.meta.inputs && inst.meta.inputs.length);
+    renderIndCfg(p, inst, loading);
+    $('#indCfgDlg').classList.remove('hidden');
+    if (inst.type === 'mql' && inst.scriptId) {
+      const oldSig = JSON.stringify((inst.meta && inst.meta.inputs) || []);
+      const d = await call('POST', `mql/scripts/${inst.scriptId}/describe`).catch(() => null);
+      if (d && d.ok && d.info && Array.isArray(d.info.inputs)) {
+        inst.meta = { ...(inst.meta || {}), inputs: d.info.inputs };
+        inst.params = inst.params || {};
+        d.info.inputs.forEach((q) => { if (!(q.name in inst.params)) inst.params[q.name] = q.default; });
+        save();
+        if (icTarget && icTarget.uid === uid && !$('#indCfgDlg').classList.contains('hidden')) {
+          if (oldSig !== JSON.stringify(d.info.inputs)) {
+            const edits = {};
+            $('#icBody').querySelectorAll('[data-ic-mp]').forEach((el) => { edits[el.dataset.icMp] = readMqlControlVal(el); });
+            const origParams = inst.params;
+            inst.params = { ...origParams, ...edits };
+            renderIndCfg(p, inst, false);
+            inst.params = origParams;
+          }
+        }
+      } else if (icTarget && icTarget.uid === uid && !$('#indCfgDlg').classList.contains('hidden') && loading) {
+        renderIndCfg(p, inst, false);
+      }
+    }
   }
   async function loadUserScriptsCat() {
     try { userScriptsCache = (await call('GET', 'mql/scripts')).scripts.filter((s) => s.supported); }
@@ -2553,7 +2709,7 @@ if showLabels and ta.crossunder(close, ma)
   function indEvent(e) {
     const el = e.target, u = el.dataset && el.dataset.u; if (!u) return;
     const p = panes[active], inst = p.cfg.indicators.find((x) => x.uid === u); if (!inst) return;
-    if (el.dataset.mp) { inst.params[el.dataset.mp] = el.dataset.k === 'bool' ? el.checked : el.dataset.k === 'string' ? el.value : parseFloat(el.value); }
+    if (el.dataset.mp) { inst.params[el.dataset.mp] = readMqlControlVal(el); }
     else if (el.dataset.p) { const q = PMTInd.REG[inst.type].params.find((x) => x.k === el.dataset.p); inst.params[q.k] = q.type === 'select' ? el.value : Math.max(q.min || 0, parseFloat(el.value) || q.def); }
     else if (el.dataset.c !== undefined && el.dataset.c !== '') { (inst.style.colors = inst.style.colors || {})[el.dataset.c] = el.value; }
     else if ('w' in el.dataset) inst.style.width = Math.min(5, Math.max(1, parseInt(el.value, 10) || 1));
@@ -2561,6 +2717,61 @@ if showLabels and ta.crossunder(close, ma)
     p.changeInd(); save();
   }
   function wireIndicators() {
+    const closeIc = () => { $('#indCfgDlg').classList.add('hidden'); icTarget = null; };
+    $('#icClose').onclick = $('#icCancel').onclick = closeIc;
+    $('#indCfgDlg').onmousedown = (e) => { if (e.target.id === 'indCfgDlg') closeIc(); };
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !$('#indCfgDlg').classList.contains('hidden')) closeIc(); });
+    $('#icOk').onclick = () => {
+      if (!icTarget) return;
+      const { pane: p, uid } = icTarget, inst = p.cfg.indicators.find((x) => x.uid === uid);
+      if (!inst) { closeIc(); return; }
+      const body = $('#icBody');
+      const visEl = body.querySelector('[data-ic-vis]');
+      if (visEl) inst.visible = visEl.checked;
+      if (inst.type === 'mql') {
+        inst.params = inst.params || {};
+        body.querySelectorAll('[data-ic-mp]').forEach((el) => {
+          const val = readMqlControlVal(el);
+          if (el.dataset.k === 'int' || el.dataset.k === 'double') { if (Number.isFinite(val)) inst.params[el.dataset.icMp] = val; }
+          else inst.params[el.dataset.icMp] = val;
+        });
+      } else {
+        const d = PMTInd.REG[inst.type];
+        if (d) {
+          body.querySelectorAll('[data-ic-p]').forEach((el) => {
+            const q = d.params.find((x) => x.k === el.dataset.icP); if (!q) return;
+            inst.params[q.k] = q.type === 'select' ? el.value : Math.max(q.min || 0, parseFloat(el.value) || q.def);
+          });
+          body.querySelectorAll('[data-ic-c]').forEach((el) => { (inst.style.colors = inst.style.colors || {})[el.dataset.icC] = el.value; });
+          const wEl = body.querySelector('[data-ic-w]');
+          if (wEl) inst.style.width = Math.min(5, Math.max(1, parseInt(wEl.value, 10) || 1));
+        }
+      }
+      p.changeInd(); save(); closeIc();
+      PMTUx.toast('Настройки индикатора применены', 'ok');
+    };
+    $('#icReset').onclick = () => {
+      if (!icTarget) return;
+      const { pane: p, uid } = icTarget, inst = p.cfg.indicators.find((x) => x.uid === uid);
+      if (!inst) return;
+      if (inst.type === 'mql') {
+        ((inst.meta && inst.meta.inputs) || []).forEach((q) => { inst.params[q.name] = q.default; });
+      } else {
+        const d = PMTInd.REG[inst.type];
+        if (d) {
+          d.params.forEach((q) => { inst.params[q.k] = q.def; });
+          inst.style = { colors: {}, width: 1 };
+        }
+      }
+      inst.visible = true;
+      renderIndCfg(p, inst, false);
+    };
+    $('#icDel').onclick = () => {
+      if (!icTarget) return;
+      const { pane: p, uid } = icTarget;
+      p.cfg.indicators = p.cfg.indicators.filter((x) => x.uid !== uid);
+      p.changeInd(); save(); closeIc();
+    };
     $('#btnInd').onclick = async () => {
       if (indTab === 'active' && !panes[active].cfg.indicators.length) indTab = 'all';
       $('#indDlg').classList.remove('hidden');

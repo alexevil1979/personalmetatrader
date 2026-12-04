@@ -76,7 +76,7 @@ reg('str.replace_all', ['s', 'a', 'b'], {}, () => (s, a) => String(a[0]).split(a
 reg('str.format', [], {}, () => (s, a) => String(a[0]).replace(/\{(\d+)(?:,[^}]*)?\}/g, (m, i) => { const v = val(a[+i + 1]); return typeof v === 'number' ? fmtNum(v) : String(v); }));
 
 // ---------- color ----------
-reg('color.new', ['color', 'transp'], {}, () => (s, a) => rgba(a[0], val(a[1]) ?? 0));
+reg('color.new', ['color', 'transp'], {}, () => (s, a) => rgba(val(a[0]), val(a[1]) ?? 0));
 reg('color.rgb', ['r', 'g', 'b', 'transp'], {}, () => (s, a) => `rgba(${a[0]},${a[1]},${a[2]},${+(1 - (a[3] ?? 0) / 100).toFixed(3)})`);
 reg('color.from_gradient', ['v', 'lo', 'hi', 'c1', 'c2'], {}, () => (s, a) => { const t = Math.max(0, Math.min(1, (a[0] - a[1]) / ((a[2] - a[1]) || 1))), c1 = rgba(a[3]).match(/[\d.]+/g).map(Number), c2 = rgba(a[4]).match(/[\d.]+/g).map(Number); return `rgba(${c1.map((x, i) => Math.round(x + (c2[i] - x) * t)).slice(0, 3).join(',')},1)`; });
 

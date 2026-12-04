@@ -47,6 +47,6 @@ const gotL = r.labels.map((l) => [l.text, l.x, l.y]); assert.deepStrictEqual(got
 console.log('   repaint-mode labels:', wantL.length);
 assert.ok(r.plots.every((p) => p.values.every((v) => v === null)), 'plots are na in repaint mode');
 assert.strictEqual(r.tables[0].cells[0].text, 'Repainting Mode Enabled'); assert.strictEqual(r.tables[0].position, 'top_right');
-assert.deepStrictEqual(r.info.inputs.map((i) => i.name), ['h', 'mult', 'repaint']);
+assert.deepStrictEqual(r.info.inputs.map((i) => i.name), ['h', 'mult', 'repaint', 'upCss', 'dnCss']);
 console.log('OK repainting mode: 500 envelope segments match the independent computation');
 console.log('ALL NWE TESTS PASSED');

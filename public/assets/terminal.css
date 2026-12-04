@@ -267,6 +267,15 @@ body.nolegend .pane .ohlc{display:none}
 #objBar button{font-size:11px;padding:2px 5px}
 /* indicator catalog modal */
 .indcatbox{width:min(740px,96vw);display:flex;flex-direction:column;height:78vh;padding:12px}
+.indcfgbox{width:min(520px,95vw);max-height:86vh;display:flex;flex-direction:column;padding:0;border-radius:10px;overflow:hidden}
+.ic-body{flex:1;overflow:auto;padding:12px 18px;display:flex;flex-direction:column;gap:8px;min-height:0}
+.ic-grp{padding:8px 0 3px;margin-top:4px;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--acc);font-weight:700;border-bottom:1px solid var(--line)}
+.ic-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px}
+.ic-row>span{color:var(--txt);flex:1;min-width:0}
+.ic-row>input,.ic-row>select{width:170px;flex:none;padding:5px 8px;border-radius:5px}
+.ic-row>input[type=color]{width:48px;height:28px;padding:2px;cursor:pointer}
+.ic-row>input[type=checkbox]{width:16px;height:16px;flex:none;cursor:pointer}
+.dlgfoot{display:flex;align-items:center;gap:8px;padding:10px 18px;border-top:1px solid var(--line);background:var(--panel)}
 #indCatalog,#indList{flex:1;overflow:auto;min-height:0}
 .icat-sec{padding:6px 4px 3px;font-size:10px;text-transform:uppercase;letter-spacing:.4px;color:var(--mut);font-weight:700}
 .icat-row{display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border-bottom:1px solid var(--line);cursor:pointer;border-radius:4px;gap:8px}

@@ -7,15 +7,16 @@ reg('indicator', ['title', 'shorttitle', 'overlay', 'format', 'precision', 'scal
   const g = (name, i) => (n[name] !== undefined ? n[name] : a[i]);
   P.ind = { title: g('title', 0) || 'Pine script', short: g('shorttitle', 1), overlay: !!g('overlay', 2), maxLabels: Math.min(250000, g('max_labels_count', 11) || 25000), maxLines: Math.min(250000, g('max_lines_count', 10) || 25000), maxBoxes: Math.min(250000, g('max_boxes_count', 12) || 25000) };
 });
-const colorOr = (x, d) => (typeof x === 'string' ? x : d);
+const colorOr = (x, d) => { const v = val(x); return typeof v === 'string' ? v : d; };
 const tag = (o, k) => { Object.defineProperty(o, '_k', { value: k }); return o; };
 
 // ---------- plots ----------
 reg('plot', ['series', 'title', 'color', 'linewidth', 'style', 'trackprice', 'histbase', 'offset', 'join', 'editable', 'show_last', 'display'], {}, (P) => (s, a, n) => {
   const pl = P.out.plots[s] || (P.out.plots[s] = tag({ title: n.title || a[1] || `Plot ${Object.keys(P.out.plots).length}`, color: '#2962FF', width: 1, style: 'line', values: [], colors: [], offset: 0 }, 'plot'));
   const i = P.C.i, v = val(a[0]); pl.values[i] = typeof v === 'number' && Number.isFinite(v) ? v : null;
-  const c = n.color !== undefined ? n.color : a[2]; if (typeof c === 'string') pl.colors[i] = c;
-  pl.width = n.linewidth ?? a[3] ?? 1; pl.style = n.style ?? a[4] ?? 'line'; pl.offset = n.offset ?? 0; pl.display = n.display;
+  const c = val(n.color !== undefined ? n.color : a[2]);
+  if (typeof c === 'string') { pl.colors[i] = c; pl.color = c; }
+  pl.width = Number(val(n.linewidth ?? a[3])) || 1; pl.style = n.style ?? a[4] ?? 'line'; pl.offset = n.offset ?? 0; pl.display = n.display;
   return pl;
 });
 const LABEL_SHAPES = { labelup: 'label_up', labeldown: 'label_down' };

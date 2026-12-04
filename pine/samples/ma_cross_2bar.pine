@@ -1,18 +1,32 @@
 //@version=5
 indicator("MA Cross 2-Bar Confirm", overlay=true, max_labels_count=50000)
-maType = input.string("WMA", "Тип MA", options=["WMA", "EMA", "SMA", "RMA"])
-len = input.int(24, "Период MA", minval=1)
-confirmBars = input.int(2, "Свечей подтверждения", minval=1, maxval=10)
-onlyDirCandles = input.bool(true, "Только свечи в сторону пробоя")
-retestMinAway = input.int(3, "Свечей отрыва от MA", minval=0, maxval=50)
-retestMaxMin = input.int(60, "Окно возврата к MA (мин)", minval=5, maxval=1440)
+maType = input.string("WMA", "Тип MA", options=["WMA", "EMA", "SMA", "RMA"], group="Линия MA")
+len = input.int(24, "Период MA", minval=1, maxval=500, group="Линия MA")
+maSrc = input.string("close", "Источник цены", options=["close", "open", "high", "low", "hl2", "hlc3", "ohlc4"], group="Линия MA")
+maColor = input.color(color.blue, "Цвет линии MA", group="Линия MA")
+maWidth = input.int(2, "Толщина линии MA", minval=1, maxval=5, group="Линия MA")
 
-w = ta.wma(close, len)
-e = ta.ema(close, len)
-s = ta.sma(close, len)
-r = ta.rma(close, len)
+showBreakout = input.bool(true, "Показывать 1-ю стрелку (Пробой MA)", group="Пробой MA (1-я стрелка)")
+confirmBars = input.int(2, "Свечей подтверждения", minval=1, maxval=10, group="Пробой MA (1-я стрелка)")
+onlyDirCandles = input.bool(true, "Только свечи в сторону пробоя", group="Пробой MA (1-я стрелка)")
+requireConsecutive = input.bool(false, "Свечи строго подряд (сброс на встречной)", group="Пробой MA (1-я стрелка)")
+firstTransp = input.int(15, "Прозрачность 1-й стрелки (%)", minval=0, maxval=90, group="Пробой MA (1-я стрелка)")
+
+showRetest = input.bool(true, "Показывать 2-ю стрелку (Ретест MA)", group="Ретест MA (2-я стрелка)")
+retestMinAway = input.int(3, "Свечей отрыва от MA", minval=0, maxval=50, group="Ретест MA (2-я стрелка)")
+retestMaxMin = input.int(60, "Окно возврата к MA (мин)", minval=5, maxval=1440, group="Ретест MA (2-я стрелка)")
+retestSameSide = input.bool(false, "Ретест: закрытие со своей стороны MA", group="Ретест MA (2-я стрелка)")
+
+upColor = input.color(color.green, "Цвет стрелки вверх (▲)", group="Оформление стрелок")
+dnColor = input.color(color.red, "Цвет стрелки вниз (▼)", group="Оформление стрелок")
+
+srcVal = maSrc == "open" ? open : maSrc == "high" ? high : maSrc == "low" ? low : maSrc == "hl2" ? hl2 : maSrc == "hlc3" ? hlc3 : maSrc == "ohlc4" ? ohlc4 : close
+w = ta.wma(srcVal, len)
+e = ta.ema(srcVal, len)
+s = ta.sma(srcVal, len)
+r = ta.rma(srcVal, len)
 ma = maType == "EMA" ? e : maType == "SMA" ? s : maType == "RMA" ? r : w
-plot(ma, "MA", color=color.blue, linewidth=2)
+plot(ma, "MA", color=maColor, linewidth=maWidth)
 
 var int side = 0
 var bool armedDown = false
@@ -30,11 +44,12 @@ if not na(ma)
             awayBars := 0
         else
             if high >= ma and low <= ma
-                if awayBars >= retestMinAway
-                    if waitRetest == -1
-                        label.new(bar_index, high, "▼", style=label.style_label_down, color=color.red, textcolor=color.white, yloc=yloc.abovebar, tooltip="Ретест MA")
-                    else
-                        label.new(bar_index, low, "▲", style=label.style_label_up, color=color.green, textcolor=color.white, yloc=yloc.belowbar, tooltip="Ретест MA")
+                if awayBars >= retestMinAway and (not retestSameSide or (waitRetest == -1 and close <= ma) or (waitRetest == 1 and close >= ma))
+                    if showRetest
+                        if waitRetest == -1
+                            label.new(bar_index, high, "▼", style=label.style_label_down, color=dnColor, textcolor=color.white, yloc=yloc.abovebar, tooltip="Ретест MA")
+                        else
+                            label.new(bar_index, low, "▲", style=label.style_label_up, color=upColor, textcolor=color.white, yloc=yloc.belowbar, tooltip="Ретест MA")
                     waitRetest := 0
                     awayBars := 0
                 else
@@ -55,8 +70,11 @@ if not na(ma)
         if armedDown
             if not onlyDirCandles or close < open
                 dnCount := dnCount + 1
+            else if requireConsecutive
+                dnCount := 0
             if dnCount >= confirmBars
-                label.new(bar_index, high, "▼", style=label.style_label_down, color=color.new(color.red, 15), textcolor=color.white, yloc=yloc.abovebar, tooltip="Пробой MA")
+                if showBreakout
+                    label.new(bar_index, high, "▼", style=label.style_label_down, color=color.new(dnColor, firstTransp), textcolor=color.white, yloc=yloc.abovebar, tooltip="Пробой MA")
                 side := -1
                 armedDown := false
                 dnCount := 0
@@ -74,8 +92,11 @@ if not na(ma)
         if armedUp
             if not onlyDirCandles or close > open
                 upCount := upCount + 1
+            else if requireConsecutive
+                upCount := 0
             if upCount >= confirmBars
-                label.new(bar_index, low, "▲", style=label.style_label_up, color=color.new(color.green, 15), textcolor=color.white, yloc=yloc.belowbar, tooltip="Пробой MA")
+                if showBreakout
+                    label.new(bar_index, low, "▲", style=label.style_label_up, color=color.new(upColor, firstTransp), textcolor=color.white, yloc=yloc.belowbar, tooltip="Пробой MA")
                 side := 1
                 armedUp := false
                 upCount := 0

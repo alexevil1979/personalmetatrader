@@ -3,6 +3,7 @@
 // block/function locals are plain JS lets. Builtin series are read through the context object C so that
 // request.security() can evaluate the same expression against another timeframe.
 const { parse, PineError } = require('./parser');
+const { K } = require('./registry');
 const RT = require('./runtime');
 
 const BUILTIN_SERIES = new Set(['open', 'high', 'low', 'close', 'volume', 'time', 'hl2', 'hlc3', 'ohlc4', 'hlcc4']);
@@ -170,16 +171,18 @@ function generate(src) {
 
   // static metadata (no execution needed): inputs, indicator() title/overlay
   const lit = (n) => (!n ? undefined : n.k === 'num' || n.k === 'str' || n.k === 'bool' ? n.v : n.k === 'neg' && n.e.k === 'num' ? -n.e.v : n.k === 'color' ? n.v : undefined);
+  const colorLit = (n) => lit(n) ?? (n && K[pathOf(n)] !== undefined ? K[pathOf(n)] : undefined);
   meta.inputs = [];
   for (const st of ast.body) {
     if (st.k === 'decl' && st.e.k === 'call' && ((pathOf(st.e.fn) || '').startsWith('input.') || pathOf(st.e.fn) === 'input')) {
       const d0 = st.e.args[0], t = pathOf(st.e.fn) === 'input' ? (d0 && d0.k === 'bool' ? 'bool' : d0 && d0.k === 'num' ? 'float' : d0 && d0.k === 'str' ? 'string' : 'source') : pathOf(st.e.fn).slice(6), nm = st.e.named;
-      if (t === 'source' || t === 'color') continue; // not editable in the form (no literal default)
+      if (t === 'source') continue; // not editable in the form (no literal default)
       const opts = nm.options && nm.options.k === 'tupleLit' ? nm.options.items.map(lit).filter((v) => v !== undefined) : undefined;
+      const defNode = nm.defval || st.e.args[0];
       meta.inputs.push({
-        name: st.name, title: lit(nm.title) ?? lit(st.e.args[1]) ?? st.name, type: t,
-        kind: { int: 'int', float: 'double', bool: 'bool' }[t] || 'string',
-        default: lit(nm.defval) ?? lit(st.e.args[0]),
+        name: st.name, title: lit(nm.title) || lit(st.e.args[1]) || st.name, type: t,
+        kind: { int: 'int', float: 'double', bool: 'bool', color: 'color' }[t] || 'string',
+        default: t === 'color' ? (colorLit(defNode) || '#2962FF') : lit(defNode),
         group: lit(nm.group), min: lit(nm.minval), max: lit(nm.maxval),
         step: lit(nm.step), tooltip: lit(nm.tooltip), options: opts && opts.length ? opts : undefined,
       });

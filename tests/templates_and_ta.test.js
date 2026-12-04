@@ -3,7 +3,7 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const { run } = require('../pine/engine');
+const { run, describe } = require('../pine/engine');
 const PMTInd = require('../public/assets/indicators.js');
 const { computeTaSummary } = require('../public/assets/market_panels.js');
 
@@ -138,6 +138,31 @@ exp.forEach((e, i) => {
   assert.strictEqual(lb.tooltip, e.tooltip, `label[${i}] tooltip`);
   assert.strictEqual(String(lb.color).startsWith('rgba('), e.semi, `label[${i}] transparency=${e.semi} (${lb.color})`);
 });
+
+const dMa2 = describe(ma2Code);
+assert.ok(dMa2.ok, 'describe(ma2Code) failed');
+assert.strictEqual(dMa2.info.inputs.length, 16, `Expected 16 inputs for ma_cross_2bar, got ${dMa2.info.inputs.length}`);
+const byNm = Object.fromEntries(dMa2.info.inputs.map((x) => [x.name, x]));
+assert.strictEqual(byNm.maColor.kind, 'color', 'maColor input kind must be color');
+assert.strictEqual(byNm.maColor.default, '#2962FF', 'maColor default must resolve color.blue');
+assert.strictEqual(byNm.upColor.default, '#4CAF50', 'upColor default must resolve color.green');
+assert.strictEqual(byNm.dnColor.default, '#F23645', 'dnColor default must resolve color.red');
+
+const rMa2Custom = run({
+  source: ma2Code,
+  candles: ma2Candles,
+  inputs: { maColor: '#FF9800', maWidth: 3, showBreakout: false, requireConsecutive: true, retestSameSide: true, firstTransp: 20 },
+  symbol: 'BTCUSDT',
+  periodMin: 5,
+  point: 0.01,
+  extra: {},
+});
+assert.ok(rMa2Custom.ok, 'ma_cross_2bar custom inputs failed: ' + rMa2Custom.error);
+assert.strictEqual(rMa2Custom.plots[0].color, '#FF9800', 'maColor override must apply to plot color');
+assert.strictEqual(rMa2Custom.plots[0].width, 3, 'maWidth override must apply to plot width');
+// With showBreakout=false and requireConsecutive=true: bar 27+28+29 fails strict consecutive down because bar 28 is green;
+// bar 36 closes > MA so retestSameSide=true skips bar 36; bar 38+39+40 fails strict consecutive up (bar 39 red) => 0 breakout & 0 retest on that fixture.
+assert.strictEqual(rMa2Custom.labels.length, 0, 'Custom strict/hidden options must filter accordingly');
 
 console.log(`OK all 8 built-in Pine v5 templates executed cleanly (${keys.join(', ')})`);
 
