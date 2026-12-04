@@ -1,0 +1,51 @@
+//@version=5
+indicator("MA Cross 2-Bar Confirm", overlay=true, max_labels_count=50000)
+maType = input.string("WMA", "Тип MA", options=["WMA", "EMA", "SMA", "RMA"])
+len = input.int(24, "Период MA", minval=1)
+confirmBars = input.int(2, "Свечей подтверждения", minval=1, maxval=10)
+onlyDirCandles = input.bool(true, "Только свечи в сторону пробоя")
+
+w = ta.wma(close, len)
+e = ta.ema(close, len)
+s = ta.sma(close, len)
+r = ta.rma(close, len)
+ma = maType == "EMA" ? e : maType == "SMA" ? s : maType == "RMA" ? r : w
+plot(ma, "MA", color=color.blue, linewidth=2)
+
+var int side = 0
+var bool armedDown = false
+var bool armedUp = false
+var int dnCount = 0
+var int upCount = 0
+
+if not na(ma)
+    if close < ma
+        if side == 0
+            side := -1
+        armedUp := false
+        upCount := 0
+        if side == 1 and not armedDown
+            armedDown := true
+            dnCount := 0
+        if armedDown
+            dnCount := (not onlyDirCandles or close < open) ? dnCount + 1 : 0
+            if dnCount >= confirmBars
+                label.new(bar_index, high, "▼", style=label.style_label_down, color=color.red, textcolor=color.white, yloc=yloc.abovebar)
+                side := -1
+                armedDown := false
+                dnCount := 0
+    else if close > ma
+        if side == 0
+            side := 1
+        armedDown := false
+        dnCount := 0
+        if side == -1 and not armedUp
+            armedUp := true
+            upCount := 0
+        if armedUp
+            upCount := (not onlyDirCandles or close > open) ? upCount + 1 : 0
+            if upCount >= confirmBars
+                label.new(bar_index, low, "▲", style=label.style_label_up, color=color.green, textcolor=color.white, yloc=yloc.belowbar)
+                side := 1
+                armedUp := false
+                upCount := 0

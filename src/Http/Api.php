@@ -329,16 +329,22 @@ final class Api
             case '/api/notify': {
                 if ($method === 'PUT') {
                     $b = self::body(2000);
-                    $tok = isset($b['telegram_token']) ? trim((string) $b['telegram_token']) : '';
-                    $chat = isset($b['telegram_chat']) ? trim((string) $b['telegram_chat']) : '';
-                    $proxy = isset($b['tg_proxy']) ? trim((string) $b['tg_proxy']) : '';
+                    $hasTok = array_key_exists('telegram_token', $b);
+                    $hasChat = array_key_exists('telegram_chat', $b);
+                    $hasProxy = array_key_exists('tg_proxy', $b);
                     $hasInd = array_key_exists('indicator_signals', $b);
-                    if ($tok === '__KEEP__' || $proxy === '__KEEP__' || !$hasInd) {
-                        $st = $pdo->prepare('SELECT telegram_token, tg_proxy, indicator_signals FROM user_notify WHERE user_id=?');
+                    $tok = $hasTok ? trim((string) $b['telegram_token']) : '__KEEP__';
+                    $chat = $hasChat ? trim((string) $b['telegram_chat']) : '__KEEP__';
+                    $proxy = $hasProxy ? trim((string) $b['tg_proxy']) : '__KEEP__';
+                    if ($tok === '__KEEP__' || $chat === '__KEEP__' || $proxy === '__KEEP__' || !$hasInd) {
+                        $st = $pdo->prepare('SELECT telegram_token, telegram_chat, tg_proxy, indicator_signals FROM user_notify WHERE user_id=?');
                         $st->execute([$uid]);
                         $cur = $st->fetch() ?: [];
                         if ($tok === '__KEEP__') {
                             $tok = Crypto::decrypt($cur['telegram_token'] ?? null);
+                        }
+                        if ($chat === '__KEEP__') {
+                            $chat = (string) ($cur['telegram_chat'] ?? '');
                         }
                         if ($proxy === '__KEEP__') {
                             $proxy = Crypto::decrypt($cur['tg_proxy'] ?? null);

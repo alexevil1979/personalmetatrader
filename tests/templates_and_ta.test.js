@@ -52,7 +52,7 @@ assert.ok(rBase.plots.length >= 1, 'PINE_TEMPLATE should plot SMA');
 assert.ok(rBase.labels.length > 0, 'PINE_TEMPLATE should emit crossover labels');
 
 const keys = Object.keys(sandbox.PINE_PRO_TEMPLATES);
-assert.strictEqual(keys.length, 6, 'Expected 6 PINE_PRO_TEMPLATES');
+assert.strictEqual(keys.length, 7, 'Expected 7 PINE_PRO_TEMPLATES');
 
 for (const k of keys) {
   const [title, code] = sandbox.PINE_PRO_TEMPLATES[k];
@@ -74,9 +74,44 @@ for (const k of keys) {
   } else if (k === 'macd_bar') {
     assert.strictEqual(r.plots.length, 3, 'macd_bar should have 3 plots');
     assert.ok(r.barcolors && r.barcolors.length > 0, 'macd_bar should emit barcolor');
+  } else if (k === 'ma_cross_2bar') {
+    assert.strictEqual(r.plots.length, 1, 'ma_cross_2bar should plot MA');
+    assert.ok(r.labels.length > 0, 'ma_cross_2bar should emit reversal labels');
   }
 }
-console.log(`OK all 7 built-in Pine v5 templates executed cleanly (${keys.join(', ')})`);
+
+// Deterministic verification of ma_cross_2bar state machine (2-bar confirm + single-bar dip reset)
+const ma2Code = fs.readFileSync(path.join(__dirname, '..', 'pine', 'samples', 'ma_cross_2bar.pine'), 'utf8');
+const ma2Candles = [];
+for (let i = 0; i < 25; i++) {
+  const c = 100 + i * 2;
+  const o = c - 1;
+  ma2Candles.push({ time: baseT + i * 300, open: o, high: c + 0.5, low: o - 0.5, close: c, volume: 100 });
+}
+const customBars = [
+  [147, 148, 109, 110], // 25: single-bar dip below MA (bearish, dnCount=1)
+  [111, 151, 110, 150], // 26: recovery above MA -> resets armedDown, no signal
+  [149, 150, 114, 115], // 27: cross down #1 below MA (bearish, dnCount=1)
+  [115, 116, 104, 105], // 28: confirm down #2 below MA (bearish) -> ▼ expected here
+  [105, 106, 99, 100],  // 29: 3rd bearish bar -> no duplicate ▼
+  [101, 146, 100, 145], // 30: cross up #1 above MA (bullish, upCount=1)
+  [145, 156, 144, 155], // 31: confirm up #2 above MA (bullish) -> ▲ expected here
+  [155, 161, 154, 160], // 32: 3rd bullish bar -> no duplicate ▲
+];
+customBars.forEach(([o, h, l, c], k) => {
+  ma2Candles.push({ time: baseT + (25 + k) * 300, open: o, high: h, low: l, close: c, volume: 100 });
+});
+const rMa2 = run({ source: ma2Code, candles: ma2Candles, inputs: {}, symbol: 'BTCUSDT', periodMin: 5, point: 0.01, extra: {} });
+assert.ok(rMa2.ok, 'ma_cross_2bar sample failed: ' + rMa2.error);
+assert.strictEqual(rMa2.labels.length, 2, `Expected exactly 2 signals (1 ▼, 1 ▲), got ${rMa2.labels.length}: ${JSON.stringify(rMa2.labels)}`);
+assert.strictEqual(rMa2.labels[0].text, '▼', 'First signal must be ▼');
+assert.strictEqual(rMa2.labels[0].x, 28, '▼ must fire on 2nd confirming bar below MA (#28)');
+assert.strictEqual(rMa2.times[rMa2.labels[0].x], ma2Candles[28].time, '▼ timestamp must match bar #28');
+assert.strictEqual(rMa2.labels[1].text, '▲', 'Second signal must be ▲');
+assert.strictEqual(rMa2.labels[1].x, 31, '▲ must fire on 2nd confirming bar above MA (#31)');
+assert.strictEqual(rMa2.times[rMa2.labels[1].x], ma2Candles[31].time, '▲ timestamp must match bar #31');
+
+console.log(`OK all 8 built-in Pine v5 templates executed cleanly (${keys.join(', ')})`);
 
 // ---- 2) TA Rating Engine (20 signals: 8 oscillators + 12 MAs) ----
 assert.strictEqual(computeTaSummary(osc.slice(0, 10), PMTInd), null, 'returns null on < 25 candles');
