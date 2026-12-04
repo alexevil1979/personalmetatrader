@@ -10,7 +10,7 @@ showBreakout = input.bool(true, "Показывать 1-ю стрелку (Пр�
 confirmBars = input.int(2, "Свечей подтверждения", minval=1, maxval=10, group="Пробой MA (1-я стрелка)")
 onlyDirCandles = input.bool(true, "Только свечи в сторону пробоя", group="Пробой MA (1-я стрелка)")
 requireConsecutive = input.bool(false, "Свечи строго подряд (сброс на встречной)", group="Пробой MA (1-я стрелка)")
-firstTransp = input.int(15, "Прозрачность 1-й стрелки (%)", minval=0, maxval=90, group="Пробой MA (1-я стрелка)")
+firstTransp = input.int(40, "Прозрачность 1-й стрелки (%)", minval=0, maxval=90, group="Пробой MA (1-я стрелка)")
 
 showRetest = input.bool(true, "Показывать 2-ю стрелку (Ретест MA)", group="Ретест MA (2-я стрелка)")
 retestMinAway = input.int(3, "Свечей отрыва от MA", minval=0, maxval=50, group="Ретест MA (2-я стрелка)")
