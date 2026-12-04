@@ -622,7 +622,7 @@
       this.ind = []; this.cmpSeries = []; this.subPovs = []; this.candles = []; this.loading = false; this.exhausted = false; this.topic = null; this.replay = null; this.plusPrice = null;
       this.indHidden = false; this.legCollapsed = false; this.lastCrossTime = null;
       this.el = document.createElement('div'); this.el.className = 'pane';
-      this.el.innerHTML = '<div class="cv"></div><div class="watermark"></div><div class="ohlc"></div><div class="load"></div><div class="cnt hidden"></div><button class="plusbtn hidden" type="button" title="Действие на уровне цены">+</button><button class="pane-max" type="button" title="Развернуть / восстановить панель (Alt+Enter)">⤢</button><button class="goto-rt" type="button" title="Переместиться в начало (к текущим свечам)">⟫</button><div class="qtrade hidden"><button class="qt-sell" type="button">SELL</button><input class="qt-qty" type="number" step="any" min="0.0001" value="0.01"><button class="qt-buy" type="button">BUY</button></div>';
+      this.el.innerHTML = '<div class="cv"></div><div class="watermark"></div><div class="ohlc"></div><div class="load"></div><div class="cnt hidden"></div><button class="plusbtn hidden" type="button" title="Действие на уровне цены">+</button><button class="pane-max" type="button" title="Развернуть / восстановить панель (Alt+Enter)">⤢</button><button class="goto-rt" type="button" title="Переместиться к текущим свечам и отцентрировать цену">⟫</button><div class="qtrade hidden"><button class="qt-sell" type="button">SELL</button><input class="qt-qty" type="number" step="any" min="0.0001" value="0.01"><button class="qt-buy" type="button">BUY</button></div>';
       host.appendChild(this.el);
       this.cv = this.el.querySelector('.cv'); this.wmEl = this.el.querySelector('.watermark');
       this.legend = this.el.querySelector('.ohlc'); this.loadEl = this.el.querySelector('.load');
@@ -633,8 +633,7 @@
       this.rtEl.onclick = (e) => {
         e.stopPropagation();
         const idx = panes.indexOf(this); if (idx >= 0 && idx !== active) setActive(idx);
-        this.chart.timeScale().scrollToRealTime();
-        this.updateRtBtn();
+        this.scrollToLiveCenter();
       };
       this.el.addEventListener('mouseleave', () => this.plusEl.classList.add('hidden'));
       this.maxEl.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -889,6 +888,41 @@
       } catch { /* fallback */ }
       this.rtEl.style.right = (rightVis ? Math.round(pw) + 10 : 10) + 'px';
       this.rtEl.classList.toggle('away', away);
+    }
+    scrollToLiveCenter() {
+      if (!this.chart) return;
+      this.chart.timeScale().scrollToRealTime();
+      let ps = null;
+      try {
+        const rightVis = this.chart.priceScale('right').options().visible !== false;
+        ps = this.chart.priceScale(rightVis ? 'right' : 'left');
+        ps.applyOptions({ autoScale: true });
+      } catch { /* fallback */ }
+      requestAnimationFrame(() => {
+        const last = this.candles[this.candles.length - 1];
+        if (ps && last && Number.isFinite(last.close) && last.close > 0) {
+          try {
+            let vr = null; try { vr = ps.getVisibleRange(); } catch { /* ignore */ }
+            let span = vr && Number.isFinite(vr.from) && Number.isFinite(vr.to) && vr.to > vr.from ? vr.to - vr.from : 0;
+            if (span <= 0) {
+              const tail = this.candles.slice(-60);
+              let lo = Infinity, hi = -Infinity;
+              tail.forEach((c) => { if (c.low < lo) lo = c.low; if (c.high > hi) hi = c.high; });
+              span = Number.isFinite(lo) && hi > lo ? (hi - lo) * 1.15 : last.close * 0.02;
+            }
+            const isLog = ps.options().mode === LightweightCharts.PriceScaleMode.Logarithmic;
+            if (isLog && vr && vr.from > 0 && vr.to > vr.from) {
+              const k = Math.sqrt(vr.to / vr.from);
+              ps.setVisibleRange({ from: last.close / k, to: last.close * k });
+            } else {
+              ps.setVisibleRange({ from: last.close - span / 2, to: last.close + span / 2 });
+            }
+          } catch { /* ignore */ }
+        }
+        syncBottomScaleUi();
+        this.tickCountdown();
+        this.updateRtBtn();
+      });
     }
     render() {
       if (this.wmEl) this.wmEl.textContent = `${this.cfg.symbol} · ${this.tfLabel()}`;
