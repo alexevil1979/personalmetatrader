@@ -139,18 +139,41 @@
     Object.keys(localStorage).filter((k) => k.startsWith('pmt.')).forEach((k) => localStorage.removeItem(k));
     location.reload();
   }
-  let started = false;
+  let started = false, splashHidden = false;
+  function applyPageTheme(theme) {
+    const isLight = theme === 'light';
+    document.documentElement.classList.toggle('light', isLight);
+    document.body.classList.toggle('light', isLight);
+  }
+  const bootStage = (txt) => { const el = $('#bootStatus'); if (el) el.textContent = txt; };
+  function hideSplash() {
+    if (splashHidden) return;
+    splashHidden = true;
+    const sp = $('#bootSplash');
+    if (!sp) return;
+    sp.classList.add('done');
+    setTimeout(() => sp.remove(), 320);
+  }
   async function startApp(user) {
     authed = true; $('#authDlg').classList.add('hidden'); $('#userEmail').textContent = user.email; $('#userBox').classList.remove('hidden');
     if (started) return; started = true;
-    const st = (await call('GET', 'state')).state;
-    applyStatePatch(st || store.get('state', {}));
-    try {
-      const t = (await call('GET', 'templates')).templates;
-      if (Object.keys(t).length) store.setLocal('tpl', t); else if (Object.keys(store.get('tpl', {})).length) queue('tpl', store.get('tpl', {}));
-    } catch { /* keep local */ }
-    for (const cat of ['linear', 'spot', 'inverse']) {
-      try { const w = (await call('GET', 'watchlist', { category: cat })).symbols; if (w && w.length) { state.watch[cat] = w; lastWL[cat] = JSON.stringify(w); } } catch { /* keep local */ }
+    bootStage('Загрузка рабочего пространства…');
+    const [stRes, tplRes, ...wlRes] = await Promise.all([
+      call('GET', 'state').catch(() => null),
+      call('GET', 'templates').catch(() => null),
+      ...['linear', 'spot', 'inverse'].map((cat) => call('GET', 'watchlist', { category: cat }).then((r) => [cat, r]).catch(() => [cat, null])),
+    ]);
+    applyStatePatch((stRes && stRes.state) || store.get('state', {}));
+    applyPageTheme(state.theme);
+    store.setLocal('state', state);
+    if (tplRes && tplRes.templates) {
+      const t = tplRes.templates;
+      if (Object.keys(t).length) store.setLocal('tpl', t);
+      else if (Object.keys(store.get('tpl', {})).length) queue('tpl', store.get('tpl', {}));
+    }
+    for (const [cat, r] of wlRes) {
+      const w = r && r.symbols;
+      if (w && w.length) { state.watch[cat] = w; lastWL[cat] = JSON.stringify(w); }
     }
     init();
   }
@@ -159,12 +182,19 @@
     $('#authPass').onkeydown = $('#authEmail').onkeydown = (e) => { if (e.key === 'Enter') authSubmit(); };
     $('#authLinks').onclick = (e) => { if (e.target.dataset.m) showAuth(e.target.dataset.m); };
     $('#btnLogout').onclick = logout;
-    const me = await fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => r.json());
-    csrf = me.csrf; showAuth.reg = me.registration;
-    const reset = new URLSearchParams(location.search).get('reset');
-    if (reset) { showAuth('reset', reset); return; }
-    if (!me.user) { showAuth(me.registration && me.firstUser ? 'register' : 'login'); return; }
-    await startApp(me.user);
+    const failsafe = setTimeout(hideSplash, 6000);
+    try {
+      const me = await fetch('/api/auth/me', { credentials: 'same-origin' }).then((r) => r.json());
+      csrf = me.csrf; showAuth.reg = me.registration;
+      const reset = new URLSearchParams(location.search).get('reset');
+      if (reset) { hideSplash(); showAuth('reset', reset); return; }
+      if (!me.user) { hideSplash(); showAuth(me.registration && me.firstUser ? 'register' : 'login'); return; }
+      await startApp(me.user);
+    } catch {
+      hideSplash();
+    } finally {
+      clearTimeout(failsafe);
+    }
   }
 
   async function loadSymbols(cat) {
@@ -324,7 +354,7 @@
         const patch = j && j.state ? j.state : j;
         if (!patch || typeof patch !== 'object') throw new Error('Неверный формат файла');
         applyStatePatch(patch);
-        $('#theme').value = state.theme; document.body.classList.toggle('light', state.theme === 'light');
+        $('#theme').value = state.theme; applyPageTheme(state.theme);
         $('#tz').value = state.tz;
         while (panes.length) panes.pop().destroy();
         syncSyncUi(); ensureLayout(); syncChartInputs(); renderFavTools(); save();
@@ -692,7 +722,7 @@
       });
       this.el.addEventListener('mousedown', () => setActive(panes.indexOf(this)));
       this.applyTheme(); this.buildSeries();
-      this.load();
+      this.ready = this.load();
     }
     wireLegendEvents() {
       this.legend.addEventListener('mousedown', (e) => e.stopPropagation());
@@ -1625,7 +1655,7 @@
     state.layout = normLayout(d.layout);
     if (d.syncOpts) state.syncOpts = d.syncOpts;
     if (d.splits) state.splits = d.splits;
-    if (d.theme) { state.theme = d.theme; $('#theme').value = state.theme; document.body.classList.toggle('light', state.theme === 'light'); }
+    if (d.theme) { state.theme = d.theme; $('#theme').value = state.theme; applyPageTheme(state.theme); }
     if (d.tz) { state.tz = d.tz; $('#tz').value = state.tz; }
     state.panes = d.panes || [];
     while (panes.length) panes.pop().destroy();
@@ -2997,8 +3027,8 @@ if showLabels and ta.crossunder(close, ma)
       PMTUx.toast('Уровни установлены (±1%)', 'ok');
     };
     $('#tz').value = state.tz; $('#tz').onchange = (e) => { state.tz = e.target.value; panes.forEach((p) => p.applyTheme()); save(); };
-    $('#theme').value = state.theme; $('#theme').onchange = (e) => { state.theme = e.target.value; document.body.classList.toggle('light', state.theme === 'light'); panes.forEach((p) => p.applyTheme()); save(); };
-    document.body.classList.toggle('light', state.theme === 'light');
+    $('#theme').value = state.theme; $('#theme').onchange = (e) => { state.theme = e.target.value; applyPageTheme(state.theme); panes.forEach((p) => p.applyTheme()); save(); };
+    applyPageTheme(state.theme);
     $('#watchFilter').oninput = renderWatch;
     $('#watchListSel').onchange = (e) => {
       const cat = panes[active] ? panes[active].cfg.category : state.category;
@@ -3190,13 +3220,19 @@ if showLabels and ta.crossunder(close, ma)
 
     const first = state.panes[0] || { category: state.category, symbol: 'BTCUSDT', tf: '60', type: 'candles' };
     $('#category').value = first.category;
-    loadSymbols(first.category).catch(() => {}).finally(() => {
+    bootStage('Загрузка графиков…');
+    loadSymbols(first.category).catch(() => {}).finally(async () => {
       renderFavTools();
       ensureLayout(); refreshAlerts(true); pollTickers();
       setInterval(pollTickers, 15000);
       setInterval(pollAlertLogs, 12000);
       setInterval(() => { panes.forEach((p) => p.tickCountdown()); updateClock(); }, 1000);
       window.addEventListener('beforeunload', save);
+      await Promise.race([
+        Promise.allSettled(panes.map((p) => p.ready)),
+        new Promise((r) => setTimeout(r, 1500)),
+      ]);
+      requestAnimationFrame(hideSplash);
     });
   }
   boot();

@@ -5,8 +5,24 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PersonalMetaTrader</title>
 <link rel="stylesheet" href="/assets/terminal.css">
+<script>try{var _s=JSON.parse(localStorage.getItem('pmt.state')||'{}');if(_s&&_s.theme==='light')document.documentElement.classList.add('light');}catch(_){}</script>
 </head>
 <body>
+<div id="bootSplash">
+  <div class="bs-card">
+    <svg class="bs-logo" viewBox="0 0 64 52" width="60" height="48" aria-hidden="true">
+      <line class="bs-c bs-c1" x1="14" y1="12" x2="14" y2="44" stroke="var(--acc)" stroke-width="2" stroke-linecap="round"/>
+      <rect class="bs-c bs-c1" x="10" y="20" width="8" height="16" rx="1.5" fill="var(--acc)"/>
+      <line class="bs-c bs-c2" x1="32" y1="6" x2="32" y2="42" stroke="var(--up)" stroke-width="2" stroke-linecap="round"/>
+      <rect class="bs-c bs-c2" x="28" y="13" width="8" height="20" rx="1.5" fill="var(--up)"/>
+      <line class="bs-c bs-c3" x1="50" y1="8" x2="50" y2="38" stroke="var(--acc)" stroke-width="2" stroke-linecap="round"/>
+      <rect class="bs-c bs-c3" x="46" y="12" width="8" height="14" rx="1.5" fill="var(--acc)"/>
+    </svg>
+    <div class="bs-brand">PersonalMetaTrader</div>
+    <div id="bootStatus" class="bs-sub">Подключение…</div>
+    <div class="bs-track"><div class="bs-bar"></div></div>
+  </div>
+</div>
 <header id="toolbar">
   <span class="brand">PMT</span>
   <select id="category" title="Рынок">
