@@ -19,15 +19,36 @@
 
 <div class="tp-body">
   <aside id="testSide">
-    <div class="sub" style="margin-top:0;border-top:none;padding-top:0">Найденные пресеты (BTCUSDT M5)</div>
+    <div class="sub" style="margin-top:0;border-top:none;padding-top:0">Найденные пресеты (BTCUSDT M1 · 150д)</div>
     <div id="tPresets" class="preset-list">
+      <button type="button" class="preset-btn" data-preset="m1_v5">
+        <b>M1 V5 · Гибрид (V1+V2+V3) + Trail</b>
+        <small>Лучший баланс · OOS +38.5% · PF 1.40 · DD 15.6% · 115 сд.</small>
+      </button>
+      <button type="button" class="preset-btn" data-preset="m1_v2">
+        <b>M1 V2 · Откат к 0.5 (AB=CD)</b>
+        <small>Тренд · IS PF 1.32 · OOS +33.6% · PF 2.61 · WR 68%</small>
+      </button>
+      <button type="button" class="preset-btn" data-preset="m1_v3">
+        <b>M1 V3 · Возврат к 0.5 (Перелёт)</b>
+        <small>Снайпер · OOS +6.8% · PF 3.01 · WR 83% · DD 4.3%</small>
+      </button>
+      <button type="button" class="preset-btn" data-preset="m1_v1">
+        <b>M1 V1 · Запас хода &lt;0.65L + MA</b>
+        <small>Фильтр излёта · OOS +6.8% (без фильтра −9.6%)</small>
+      </button>
+      <button type="button" class="preset-btn" data-preset="m1_v4">
+        <b>M1 V4 · Пробой 0.5 (Слом импульса)</b>
+        <small>IS +93.9% · OOS −7.1% (PF 0.92 — риск пилы у 0.5)</small>
+      </button>
+      <div class="sub" style="margin:6px 0 2px">Пресеты M5 (MA Cross + Retest)</div>
       <button type="button" class="preset-btn" data-preset="p1">
         <b>Пресет 1 · SMA(200) Ретест + Разворот</b>
-        <small>Макс. доходность · SL 2.5% · IS PF 2.32 · OOS PF 1.51</small>
+        <small>Макс. доходность M5 · SL 2.5% · IS PF 2.32 · OOS PF 1.51</small>
       </button>
       <button type="button" class="preset-btn" data-preset="p2">
         <b>Пресет 2 · EMA(150, hlc3) Ретест + 1:2</b>
-        <small>Низкая просадка · SL 2.5% / TP 5.0% · OOS PF 1.18</small>
+        <small>Низкая просадка M5 · SL 2.5% / TP 5.0% · OOS PF 1.18</small>
       </button>
       <button type="button" class="preset-btn" data-preset="base">
         <b>Сравнение · Исходная WMA(24)</b>
@@ -40,7 +61,7 @@
     <label>Рынок <select id="tCat"><option value="linear">USDT/USDC Perp</option><option value="spot">Spot</option><option value="inverse">Inverse</option></select></label>
     <label>Символ <input id="tSym" value="BTCUSDT" placeholder="BTCUSDT"></label>
     <label>Таймфрейм <select id="tTf"></select></label>
-    <label>Период <select id="tPeriod"><option value="30">30 дней</option><option value="90">90 дней</option><option value="180">180 дней</option><option value="365">1 год</option><option value="730" selected>2 года (макс M5 · OOS)</option><option value="1095">3 года</option><option value="1825">5 лет</option><option value="all">Вся история (до 220к баров)</option></select></label>
+    <label>Период <select id="tPeriod"><option value="30">30 дней</option><option value="90">90 дней</option><option value="150">150 дней (макс M1 · 216к баров)</option><option value="180">180 дней</option><option value="365">1 год</option><option value="730" selected>2 года (макс M5 · OOS)</option><option value="1095">3 года</option><option value="1825">5 лет</option><option value="all">Вся история (до 220к баров)</option></select></label>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
       <label>Капитал <input id="tCap" type="number" value="10000" placeholder="из скрипта"></label>
       <label>Комиссия % <input id="tComm" type="number" step="any" value="0.055" placeholder="из скрипта"></label>

@@ -9,7 +9,49 @@
   let csrf = '', tChart = null, tLast = null, tShown = 0, tPctMode = false, tTab = 'over', optRows = [], curInputsMeta = [];
 
   const PRESETS = {
+    m1_v5: {
+      scriptName: 'M1 V5: Гибрид (V1+V2+V3)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
+      inputs: {
+        comboMode: 'Тройной (V1+V2+V3)', htfMaLen: 1440, useTrail: true,
+        v2RevPct: 1.5, v2MinImpL: 1.0, v2FastMaLen: 50, v2SlRetrace: 0.75, v2TpMult: 1.25, maxLegs: 2,
+        v3Win: 240, v3Stretch: 1.3, v3RsiMin: 62,
+        v1MaLen: 200, v1MaxProg: 0.65,
+      },
+    },
+    m1_v2: {
+      scriptName: 'M1 V2: Откат к 0.5 (AB=CD)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
+      inputs: {
+        revPct: 1.5, zzCount: 10, minImpL: 1.0, tolFrac: 0.1, failFrac: 0.85,
+        fastMaLen: 50, htfMaLen: 2880, maxLegs: 2, slRetrace: 0.75, tpMult: 1.25, useTrail: false,
+      },
+    },
+    m1_v3: {
+      scriptName: 'M1 V3: Возврат к 0.5 (Перелёт)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
+      inputs: {
+        boxWin: 240, stretchMult: 1.2, maxExtAge: 45, revPct: 1.0,
+        fastMaLen: 34, htfMaLen: 1440, rsiLen: 14, rsiMin: 62, tpToMid: 0.9, slBuf: 0.3, cooldown: 30,
+      },
+    },
+    m1_v1: {
+      scriptName: 'M1 V1: Запас хода + MA',
+      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
+      inputs: {
+        maType: 'EMA', maLen: 200, entryMode: 'Ретест MA', confirmBars: 2, retMinAway: 3, retMaxMin: 60,
+        revPct: 1.0, zzCount: 10, maxProg: 0.65, tpMult: 1.1, slMult: 0.9, revOnOpp: false,
+      },
+    },
+    m1_v4: {
+      scriptName: 'M1 V4: Пробой 0.5 (Слом импульса)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
+      inputs: {
+        revPct: 1.0, minImpL: 1.0, confirmBars: 10, useFastMa: true, fastMaLen: 34, htfMaLen: 2880, slMult: 1.0, tpMult: 0.9,
+      },
+    },
     p1: {
+      scriptName: 'MA Cross + Retest Strategy',
       cat: 'linear', sym: 'BTCUSDT', tf: '5', period: '730', cap: '10000', comm: '0.055', slip: '0',
       inputs: {
         maType: 'SMA', len: 200, maSrc: 'close',
@@ -19,6 +61,7 @@
       },
     },
     p2: {
+      scriptName: 'MA Cross + Retest Strategy',
       cat: 'linear', sym: 'BTCUSDT', tf: '5', period: '730', cap: '10000', comm: '0.055', slip: '0',
       inputs: {
         maType: 'EMA', len: 150, maSrc: 'hlc3',
@@ -28,6 +71,7 @@
       },
     },
     base: {
+      scriptName: 'MA Cross + Retest Strategy',
       cat: 'linear', sym: 'BTCUSDT', tf: '5', period: '730', cap: '10000', comm: '0.055', slip: '0',
       inputs: {
         maType: 'WMA', len: 24, maSrc: 'close',
@@ -259,8 +303,8 @@
     el.innerHTML = list.map((x) => `<option value="${x.id}">${esc(x.name)}</option>`).join('') || '<option value="">нет Pine-скриптов</option>';
     if (keep && list.some((x) => String(x.id) === String(keep))) el.value = keep;
     else {
-      const ma = list.find((x) => x.name.includes('MA Cross + Retest Strategy'));
-      if (ma) el.value = String(ma.id);
+      const def = list.find((x) => x.name.includes('M1 V5:')) || list.find((x) => x.name.includes('MA Cross + Retest Strategy'));
+      if (def) el.value = String(def.id);
     }
     if (el.value) await tDescribe();
   }
@@ -302,8 +346,10 @@
     const p = PRESETS[key]; if (!p) return;
     document.querySelectorAll('#tPresets .preset-btn').forEach((b) => b.classList.toggle('on', b.dataset.preset === key));
     const opts = [...$('#tScript').options];
-    const ma = opts.find((o) => o.textContent.includes('MA Cross + Retest Strategy'));
-    if (ma && $('#tScript').value !== ma.value) { $('#tScript').value = ma.value; await tDescribe(); }
+    const targetName = p.scriptName || 'MA Cross + Retest Strategy';
+    const scOpt = opts.find((o) => o.textContent === targetName) || opts.find((o) => o.textContent.includes(targetName));
+    if (!scOpt) { tMsg(`Стратегия «${targetName}» не найдена в библиотеке`, true); return; }
+    if ($('#tScript').value !== scOpt.value) { $('#tScript').value = scOpt.value; await tDescribe(); }
     $('#tCat').value = p.cat;
     $('#tSym').value = p.sym;
     $('#tTf').value = p.tf;
