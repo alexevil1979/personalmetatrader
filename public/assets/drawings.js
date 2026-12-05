@@ -214,6 +214,7 @@
     }
     const [a, b, c] = P, { W, H } = E, L = [], F = [], T = [];
     const st = o.style || {};
+    let grid = null;
     switch (o.type) {
       case 'hline':
       case 'levelup':
@@ -324,13 +325,20 @@
           }
         });
         if (st.showTrend !== false) L.push(seg(a, b, true));
+        if (items.length) {
+          const topIt = items[0], botIt = items[items.length - 1];
+          const visX1 = Math.max(0, x1), visX2 = Math.min(W, x2);
+          const midX = visX2 > visX1 + 20 ? (visX1 + visX2) / 2 : (x1 + x2) / 2;
+          grid = { x1, x2, visX1, visX2, midX, yTop: topIt.y, yBot: botIt.y, rTop: topIt.v, rBot: botIt.v, pTop: topIt.price, pBot: botIt.price, extL: !!st.extendLeft, extR: !!st.extendRight };
+        }
         break;
       }
       case 'fibext': {
         const ab = (st.reverse ? -1 : 1) * (o.pts[1].p - o.pts[0].p);
         const span = Math.max(90, Math.abs(b.x - a.x));
         const extR = st.extendRight !== false;
-        const x1 = st.extendLeft ? 0 : c.x, x2 = extR ? W : c.x + span;
+        const x2Custom = !extR && st.widthT > 0 ? E.X(o.pts[2].t + st.widthT) : null;
+        const x1 = st.extendLeft ? 0 : c.x, x2 = extR ? W : (x2Custom !== null ? x2Custom : c.x + span);
         const oneCol = st.oneColor && st.color ? st.color : null;
         const hAlign = st.labelAlign || 'left', vAlign = st.labelValign || 'top', fs = st.fontSize || 11;
         const items = [];
@@ -354,6 +362,12 @@
           }
         });
         if (st.showTrend !== false) L.push(seg(a, b, true), seg(b, c, true));
+        if (items.length) {
+          const topIt = items[0], botIt = items[items.length - 1];
+          const visX1 = Math.max(0, x1), visX2 = Math.min(W, x2);
+          const midX = visX2 > visX1 + 20 ? (visX1 + visX2) / 2 : (x1 + x2) / 2;
+          grid = { x1, x2, visX1, visX2, midX, yTop: topIt.y, yBot: botIt.y, rTop: topIt.v, rBot: botIt.v, pTop: topIt.price, pBot: botIt.price, extL: !!st.extendLeft, extR };
+        }
         break;
       }
       case 'fibfan': {
@@ -520,7 +534,7 @@
       default:
         return null;
     }
-    return { L, F, T, P };
+    return { L, F, T, P, grid };
   }
 
   function distSeg(px, py, a, b) {
@@ -684,7 +698,21 @@
         }
         if (isSel) {
           ctx.fillStyle = dark ? '#0e1117' : '#fff'; ctx.strokeStyle = st.locked ? '#ff9800' : '#2962ff'; ctx.lineWidth = 2;
-          for (const p of g.P) { ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, 6.3); ctx.fill(); ctx.stroke(); }
+          if (g.grid) {
+            const gd = g.grid, ys = Math.abs(gd.yTop - gd.yBot) >= 2 ? [gd.yTop, gd.yBot] : [gd.yTop];
+            for (const gy of ys) {
+              const gx = gd.midX - 13, gw = 26, gh = 8;
+              ctx.beginPath(); ctx.roundRect ? ctx.roundRect(gx, gy - gh / 2, gw, gh, 4) : ctx.rect(gx, gy - gh / 2, gw, gh);
+              ctx.fill(); ctx.stroke();
+              ctx.beginPath(); ctx.moveTo(gd.midX - 7, gy); ctx.lineTo(gd.midX + 7, gy); ctx.stroke();
+            }
+            const corners = [];
+            if (!gd.extL) { ys.forEach((gy) => corners.push({ x: gd.x1, y: gy })); }
+            if (!gd.extR) { ys.forEach((gy) => corners.push({ x: gd.x2, y: gy })); }
+            for (const cp of corners) { ctx.beginPath(); ctx.arc(cp.x, cp.y, 4.5, 0, 6.3); ctx.fill(); ctx.stroke(); }
+          } else {
+            for (const p of g.P) { ctx.beginPath(); ctx.arc(p.x, p.y, 4.5, 0, 6.3); ctx.fill(); ctx.stroke(); }
+          }
         }
       }
       ctx.restore();
@@ -701,10 +729,40 @@
       const r = this.pane.cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top, E = this.env();
       const visible = this.all().filter((o) => !(o.id >= 0 && o.style && o.style.hidden));
       const cur = visible.find((o) => o.id === this.sel);
-      if (cur) { const g = geom(cur, E); if (g) { const i = g.P.findIndex((p) => Math.hypot(p.x - x, p.y - y) <= 8); if (i >= 0) return { o: cur, handle: i }; } }
+      if (cur) {
+        const g = geom(cur, E);
+        if (g && g.grid) {
+          const gd = g.grid, single = Math.abs(gd.yTop - gd.yBot) < 2;
+          const yMin = Math.min(gd.yTop, gd.yBot), yMax = Math.max(gd.yTop, gd.yBot);
+          const nearX = (px) => Math.abs(x - px) <= 9, nearY = (py) => Math.abs(y - py) <= 9;
+          if (!gd.extL && nearX(gd.x1)) {
+            if (nearY(gd.yTop)) return { o: cur, handle: 0, mode: 'tl', grid: gd, cursor: 'nwse-resize' };
+            if (!single && nearY(gd.yBot)) return { o: cur, handle: 0, mode: 'bl', grid: gd, cursor: 'nesw-resize' };
+          }
+          if (!gd.extR && nearX(gd.x2)) {
+            if (nearY(gd.yTop)) return { o: cur, handle: 0, mode: 'tr', grid: gd, cursor: 'nesw-resize' };
+            if (!single && nearY(gd.yBot)) return { o: cur, handle: 0, mode: 'br', grid: gd, cursor: 'nwse-resize' };
+          }
+          const onSpanX = x >= Math.min(gd.x1, gd.x2) - 4 && x <= Math.max(gd.x1, gd.x2) + 4;
+          if ((Math.abs(x - gd.midX) <= 18 && nearY(gd.yTop)) || (onSpanX && Math.abs(y - gd.yTop) <= 7)) {
+            return { o: cur, handle: 0, mode: 'top', grid: gd, cursor: 'ns-resize' };
+          }
+          if (!single && ((Math.abs(x - gd.midX) <= 18 && nearY(gd.yBot)) || (onSpanX && Math.abs(y - gd.yBot) <= 7))) {
+            return { o: cur, handle: 0, mode: 'bottom', grid: gd, cursor: 'ns-resize' };
+          }
+          if (y >= yMin && y <= yMax) {
+            if (!gd.extL && Math.abs(x - gd.x1) <= 7) return { o: cur, handle: 0, mode: 'left', grid: gd, cursor: 'ew-resize' };
+            if (!gd.extR && Math.abs(x - gd.x2) <= 7) return { o: cur, handle: 0, mode: 'right', grid: gd, cursor: 'ew-resize' };
+          }
+          if (onSpanX && y >= yMin && y <= yMax) return { o: cur, handle: -1, cursor: 'move' };
+        } else if (g) {
+          const i = g.P.findIndex((p) => Math.hypot(p.x - x, p.y - y) <= 8);
+          if (i >= 0) return { o: cur, handle: i, cursor: 'grab' };
+        }
+      }
       let best = null, bd = 7;
       for (const o of visible) { const g = geom(o, E); if (!g) continue; for (const l of g.L) { const d = distSeg(x, y, l.a, l.b); if (d < bd) { bd = d; best = o; } } }
-      return best ? { o: best, handle: -1 } : undefined;
+      return best ? { o: best, handle: -1, cursor: 'move' } : undefined;
     }
     down(e) {
       if (e.button !== 0 || !this.inside(e) || e.shiftKey || (this.hooks.isRuler && this.hooks.isRuler())) return;
@@ -737,7 +795,12 @@
       this.sel = h.o.id; this.hooks.onSel(this); this.request();
       if (h.o.style && h.o.style.locked) return;
       const p0 = this.pt(e, false);
-      this.drag = { o: h.o, handle: h.handle, p0, orig: JSON.parse(JSON.stringify(h.o.pts)), moved: false };
+      let initWidthT = h.o.style && h.o.style.widthT > 0 ? h.o.style.widthT : 0;
+      if (h.o.type === 'fibext' && h.grid && !h.grid.extR && !initWidthT) {
+        const lg2 = this.pane.chart.timeScale().coordinateToLogical(h.grid.x2);
+        if (lg2 !== null) initWidthT = Math.max(this.step(), this.lToT(lg2 - this.off()) - h.o.pts[2].t);
+      }
+      this.drag = { o: h.o, handle: h.handle, mode: h.mode || null, grid: h.grid || null, initWidthT, p0, orig: JSON.parse(JSON.stringify(h.o.pts)), origStyle: JSON.parse(JSON.stringify(h.o.style || {})), moved: false };
     }
     finish() {
       const cr = this.creating; this.creating = null;
@@ -754,7 +817,12 @@
     }
     move(e) {
       if (this.creating) { this.hover = this.pt(e, true); this.request(); }
-      this.pane.cv.style.cursor = this.hooks.tool() !== 'cursor' ? 'crosshair' : '';
+      const tool = this.hooks.tool();
+      if (tool !== 'cursor') { this.pane.cv.style.cursor = 'crosshair'; return; }
+      if (!this.drag) {
+        const h = this.hit(e);
+        this.pane.cv.style.cursor = (h && h.cursor) || '';
+      }
     }
     winMove(e) {
       if (this.creating && this.creating.type === 'pencil') {
@@ -769,6 +837,51 @@
       if (!this.drag.moved && this.drag.o.id >= 0) this.snapshot();
       this.drag.moved = true;
       const d = this.drag, o = d.o;
+      if (d.mode && d.grid) {
+        const q = this.pt(e, true) || p, g = d.grid, rev = !!(d.origStyle && d.origStyle.reverse);
+        const hasTop = d.mode === 'top' || d.mode === 'tl' || d.mode === 'tr';
+        const hasBot = d.mode === 'bottom' || d.mode === 'bl' || d.mode === 'br';
+        const hasLeft = d.mode === 'left' || d.mode === 'tl' || d.mode === 'bl';
+        const hasRight = d.mode === 'right' || d.mode === 'tr' || d.mode === 'br';
+        if (hasTop || hasBot) {
+          if (Math.abs(g.rTop - g.rBot) < 1e-9) {
+            const dp = q.p - d.p0.p;
+            o.pts.forEach((pt, idx) => { pt.p = d.orig[idx].p + dp; });
+          } else {
+            const newTop = hasTop ? q.p : g.pTop, newBot = hasBot ? q.p : g.pBot;
+            const sNew = (newTop - newBot) / (g.rTop - g.rBot);
+            const p0New = newBot - sNew * g.rBot;
+            if (o.type === 'fibret') {
+              const i0 = rev ? 1 : 0, i1 = rev ? 0 : 1;
+              o.pts[i1].p = p0New;
+              o.pts[i0].p = p0New + sNew;
+            } else if (o.type === 'fibext') {
+              const newAb = (rev ? -1 : 1) * sNew, dp0 = p0New - d.orig[2].p;
+              o.pts[2].p = p0New;
+              o.pts[0].p = d.orig[0].p + dp0;
+              o.pts[1].p = o.pts[0].p + newAb;
+            }
+          }
+        }
+        if (hasLeft || hasRight) {
+          if (o.type === 'fibret') {
+            const leftIdx = d.orig[0].t <= d.orig[1].t ? 0 : 1, rightIdx = 1 - leftIdx;
+            if (hasLeft) o.pts[leftIdx].t = q.t;
+            if (hasRight) o.pts[rightIdx].t = q.t;
+          } else if (o.type === 'fibext') {
+            o.style = o.style || {};
+            if (hasLeft) {
+              const dt = q.t - d.orig[2].t;
+              o.pts[2].t = q.t; o.pts[0].t = d.orig[0].t + dt; o.pts[1].t = d.orig[1].t + dt;
+              if (d.initWidthT > 0) o.style.widthT = Math.max(this.step(), d.initWidthT - dt);
+            }
+            if (hasRight) {
+              o.style.widthT = Math.max(this.step(), q.t - o.pts[2].t);
+            }
+          }
+        }
+        this.request(); return;
+      }
       if (d.handle >= 0) {
         const q = this.pt(e, true) || p;
         o.pts[d.handle] = { t: q.t, p: q.p };
