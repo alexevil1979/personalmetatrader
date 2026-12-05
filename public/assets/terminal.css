@@ -204,6 +204,22 @@ main{flex:1;display:flex;min-height:0}
 .tfdd .tfm div:hover{background:var(--bg)}
 .tfdd .tfm div.on{color:var(--acc);font-weight:700}
 body.nolegend .pane .ohlc{display:none}
+.pane .strat-hud{position:absolute;left:64px;top:5px;z-index:6;display:flex;flex-direction:column;gap:4px;max-width:min(460px,calc(100% - 140px));pointer-events:none}
+.sh-card{pointer-events:auto;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(4px);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:11px;line-height:1.3;box-shadow:0 4px 12px rgba(0,0,0,.18);font-variant-numeric:tabular-nums}
+.sh-head{display:flex;align-items:center;gap:6px;margin-bottom:3px}
+.sh-card.col .sh-head{margin-bottom:0}
+.sh-title{font-weight:700;color:var(--txt);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh-sum{font-weight:700;white-space:nowrap;font-size:11px}
+.sh-acts{margin-left:auto;display:inline-flex;gap:2px;flex-shrink:0}
+.sh-acts button{background:transparent;border:none;color:var(--mut);padding:0 4px;font-size:11px;line-height:1.2;cursor:pointer}
+.sh-acts button:hover{color:var(--txt);border-color:transparent}
+.sh-params{font-size:10px;color:var(--mut);margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sh-grid{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:baseline}
+.sh-item{display:inline-flex;gap:3px;align-items:baseline;white-space:nowrap}
+.sh-item span{color:var(--mut);font-size:10px}
+.sh-item b{font-weight:700;color:var(--txt)}
+.sh-item b.up{color:var(--up)}.sh-item b.dn{color:var(--dn)}
+.sh-foot{margin-top:3px;font-size:10px;color:var(--mut);display:flex;gap:8px;flex-wrap:wrap}
 .pane .cv{position:absolute;inset:0}
 .pane .cnt{position:absolute;top:0;right:0;z-index:8;background:#2a2e39;color:#fff;font-size:10px;font-weight:600;line-height:1.15;padding:3px 4px;border-bottom:1px solid rgba(255,255,255,.22);border-radius:0 0 2px 2px;pointer-events:none;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ctxmenu{position:fixed;z-index:60;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px;min-width:205px;box-shadow:0 8px 24px #0007}

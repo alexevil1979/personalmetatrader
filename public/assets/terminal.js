@@ -668,12 +668,12 @@
       if (!cfg.indicators) cfg.indicators = [];
       if (!cfg.compares) cfg.compares = [];
       this.ind = []; this.cmpSeries = []; this.subPovs = []; this.candles = []; this.loading = false; this.exhausted = false; this.topic = null; this.replay = null; this.plusPrice = null;
-      this.indHidden = false; this.legCollapsed = false; this.lastCrossTime = null;
+      this.indHidden = false; this.legCollapsed = false; this.stratHudCollapsed = false; this.lastCrossTime = null;
       this.el = document.createElement('div'); this.el.className = 'pane';
-      this.el.innerHTML = '<div class="cv"></div><div class="watermark"></div><div class="ohlc"></div><div class="load"></div><div class="cnt hidden"></div><button class="plusbtn hidden" type="button" title="Действие на уровне цены">+</button><button class="pane-max" type="button" title="Развернуть / восстановить панель (Alt+Enter)">⤢</button><button class="goto-rt" type="button" title="Переместиться к текущим свечам и отцентрировать цену">⟫</button><div class="qtrade hidden"><button class="qt-sell" type="button">SELL</button><input class="qt-qty" type="number" step="any" min="0.0001" value="0.01"><button class="qt-buy" type="button">BUY</button></div>';
+      this.el.innerHTML = '<div class="cv"></div><div class="watermark"></div><div class="ohlc"></div><div class="strat-hud hidden"></div><div class="load"></div><div class="cnt hidden"></div><button class="plusbtn hidden" type="button" title="Действие на уровне цены">+</button><button class="pane-max" type="button" title="Развернуть / восстановить панель (Alt+Enter)">⤢</button><button class="goto-rt" type="button" title="Переместиться к текущим свечам и отцентрировать цену">⟫</button><div class="qtrade hidden"><button class="qt-sell" type="button">SELL</button><input class="qt-qty" type="number" step="any" min="0.0001" value="0.01"><button class="qt-buy" type="button">BUY</button></div>';
       host.appendChild(this.el);
       this.cv = this.el.querySelector('.cv'); this.wmEl = this.el.querySelector('.watermark');
-      this.legend = this.el.querySelector('.ohlc'); this.loadEl = this.el.querySelector('.load');
+      this.legend = this.el.querySelector('.ohlc'); this.stratHud = this.el.querySelector('.strat-hud'); this.loadEl = this.el.querySelector('.load');
       this.cntEl = this.el.querySelector('.cnt'); this.qtEl = this.el.querySelector('.qtrade');
       this.plusEl = this.el.querySelector('.plusbtn'); this.maxEl = this.el.querySelector('.pane-max');
       this.rtEl = this.el.querySelector('.goto-rt');
@@ -744,6 +744,16 @@
     }
     wireLegendEvents() {
       this.legend.addEventListener('mousedown', (e) => e.stopPropagation());
+      if (this.stratHud) {
+        this.stratHud.addEventListener('mousedown', (e) => e.stopPropagation());
+        this.stratHud.addEventListener('click', (e) => {
+          const i = panes.indexOf(this); if (i >= 0 && i !== active) setActive(i);
+          const colBtn = e.target.closest('[data-sh-col]');
+          if (colBtn) { this.stratHudCollapsed = !this.stratHudCollapsed; this.updateStratHud(); return; }
+          const cfgBtn = e.target.closest('[data-sh-cfg]');
+          if (cfgBtn) { openIndForUid(cfgBtn.dataset.shCfg); }
+        });
+      }
       this.legend.addEventListener('click', (e) => {
         const i = panes.indexOf(this); if (i >= 0 && i !== active) setActive(i);
         if (e.target.closest('.leg-sym')) { openSymbolPicker(); return; }
@@ -1131,6 +1141,78 @@
       const head = `<div class="leg-head"><button class="leg-sym" title="Сменить символ">${esc(this.cfg.symbol)}</button><span>${this.tfLabel()}</span><span>O ${k.open} H ${k.high} L ${k.low} C <span class="${cls}">${k.close}</span> <span class="${cls}">${sg}${d.toFixed(this.precision())} (${sg}${pct.toFixed(2)}%)</span> V ${k.volume.toFixed(2)}</span>${colBtn}</div>`;
       const rows = this.indLegend(k.time);
       this.legend.innerHTML = head + (rows ? `<div class="leg-inds${this.legCollapsed ? ' collapsed' : ''}">${rows}</div>` : '');
+      this.posStratHud();
+    }
+    posStratHud() {
+      if (!this.stratHud || this.stratHud.classList.contains('hidden')) return;
+      if (document.body.classList.contains('nolegend')) { this.stratHud.style.top = '5px'; return; }
+      const h = this.legend ? this.legend.offsetHeight : 0;
+      this.stratHud.style.top = (h > 0 ? Math.max(28, (this.legend.offsetTop || 5) + h + 4) : 5) + 'px';
+    }
+    updateStratHud() {
+      if (!this.stratHud) return;
+      const cards = [];
+      if (!this.indHidden) {
+        const fmtDt = (sec) => {
+          if (!sec) return '';
+          const d = new Date(sec * 1000);
+          const pad = (x) => String(x).padStart(2, '0');
+          const loc = state.tz === 'local';
+          return `${pad(loc ? d.getDate() : d.getUTCDate())}.${pad((loc ? d.getMonth() : d.getUTCMonth()) + 1)} ${pad(loc ? d.getHours() : d.getUTCHours())}:${pad(loc ? d.getMinutes() : d.getUTCMinutes())}`;
+        };
+        const fmtUsd = (v, sign = false) => {
+          const n = Number(v) || 0;
+          const s = sign ? (n > 0 ? '+' : n < 0 ? '−' : '') : (n < 0 ? '−' : '');
+          return s + '$' + Math.abs(n).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        };
+        const fmtPct = (v) => {
+          const n = Number(v) || 0;
+          return (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n).toFixed(2) + '%';
+        };
+        for (const inst of this.cfg.indicators) {
+          if (inst.type !== 'mql' || inst.visible === false) continue;
+          const res = this.mqlSt(inst).res;
+          if (!res || !res.strategy || !res.strategy.metrics) continue;
+          const m = res.strategy.metrics, net = Number(m.netProfit) || 0, netPct = Number(m.netProfitPct) || 0;
+          const cls = net >= 0 ? 'up' : 'dn';
+          const pf = m.profitFactor === null || m.profitFactor === undefined ? (m.wins > 0 ? '∞' : '—') : Number(m.profitFactor).toFixed(2);
+          const pEntries = Object.entries(inst.params || {}).filter(([k]) => k !== 'showLevels');
+          const inpMeta = new Map(((inst.meta && inst.meta.inputs) || []).map((q) => [q.name, q.title || q.name]));
+          const pText = pEntries.slice(0, 7).map(([k, v]) => {
+            const lbl = String(inpMeta.get(k) || k).split('(')[0].trim();
+            const val = typeof v === 'boolean' ? (v ? 'да' : 'нет') : v;
+            return `${lbl}: ${val}`;
+          }).join(' · ');
+          const times = res.times || [];
+          const spanStr = times.length >= 2 ? `${fmtDt(times[0])} → ${fmtDt(times[times.length - 1])}` : '';
+          const col = this.stratHudCollapsed;
+          const title = (res.info && res.info.title) || inst.name || 'Стратегия';
+          cards.push(
+            `<div class="sh-card${col ? ' col' : ''}">`
+            + `<div class="sh-head"><span class="sh-title">${esc(title)}</span>`
+            + (col ? `<span class="sh-sum ${cls}">${fmtPct(netPct)} · ${m.trades} сд.</span>` : '')
+            + `<span class="sh-acts"><button type="button" data-sh-cfg="${esc(inst.uid)}" title="Параметры стратегии">⚙</button><button type="button" data-sh-col="${esc(inst.uid)}" title="${col ? 'Развернуть' : 'Свернуть'}">${col ? '▸' : '▾'}</button></span></div>`
+            + (col ? '' : (
+              (pText ? `<div class="sh-params" title="${esc(pText)}">${esc(pText)}</div>` : '')
+              + `<div class="sh-grid">`
+              + `<div class="sh-item"><span>Итог</span><b class="${cls}">${fmtUsd(net, true)} (${fmtPct(netPct)})</b></div>`
+              + `<div class="sh-item"><span>Сделок</span><b>${m.trades} (${m.wins}/${m.losses})</b></div>`
+              + `<div class="sh-item"><span>WR</span><b>${Number(m.winRate || 0).toFixed(1)}%</b></div>`
+              + `<div class="sh-item"><span>PF</span><b>${pf}</b></div>`
+              + `<div class="sh-item"><span>DD</span><b class="dn">${Number(m.maxDrawdownPct || 0).toFixed(1)}%</b></div>`
+              + `<div class="sh-item"><span>Ком.</span><b>${fmtUsd(m.commissionPaid || 0)}</b></div>`
+              + (m.openTrades > 0 ? `<div class="sh-item"><span>Откр.</span><b class="${(m.openProfit || 0) >= 0 ? 'up' : 'dn'}">${fmtUsd(m.openProfit || 0, true)}</b></div>` : '')
+              + `</div>`
+              + `<div class="sh-foot"><span>${res.bars || times.length} баров</span>${spanStr ? `<span>${spanStr}</span>` : ''}<span>депо ${fmtUsd(m.initialCapital || 10000)}</span></div>`
+            ))
+            + `</div>`
+          );
+        }
+      }
+      if (!cards.length) { this.stratHud.innerHTML = ''; this.stratHud.classList.add('hidden'); return; }
+      this.stratHud.innerHTML = cards.join('');
+      this.stratHud.classList.remove('hidden');
+      this.posStratHud();
     }
     // ---------- indicators ----------
     clearIndicators() {
@@ -1138,6 +1220,7 @@
       this.ind = []; this.pov.clear(); this.bov.clear();
       this.subPovs.forEach((sp) => sp.detach()); this.subPovs = [];
       if (this.mk) this.mk.setMarkers([]);
+      this.updateStratHud();
     }
     scheduleInd(newBar) {
       if (!this.cfg.indicators.length || this.indHidden) return;
@@ -1199,6 +1282,7 @@
       markers.sort((a, b) => a.time - b.time);
       if (markers.length || this.mk) { if (!this.mk) this.mk = LightweightCharts.createSeriesMarkers(this.main, []); this.mk.setMarkers(markers); }
       if (full && paneIdx > 0) { try { this.chart.panes()[0].setStretchFactor(3); } catch { /* old api */ } }
+      this.updateStratHud();
       if (this === panes[active]) renderObjTree();
     }
 
@@ -3320,7 +3404,7 @@ if showLabels and ta.crossunder(close, ma)
     });
     const togg = (btn, el, key) => { const on = state[key]; $(btn).classList.toggle('on', on); $(el).classList.toggle('hidden', !on); $(btn).onclick = () => { state[key] = !state[key]; $(btn).classList.toggle('on', state[key]); $(el).classList.toggle('hidden', !state[key]); save(); panes.forEach((p) => p.chart.resize(p.cv.clientWidth, p.cv.clientHeight)); }; };
     togg('#togWatch', '#watch', 'showWatch'); togg('#togInfo', '#info', 'showInfo');
-    const legTog = () => { document.body.classList.toggle('nolegend', !state.showLegend); $('#togLegend').classList.toggle('on', state.showLegend); };
+    const legTog = () => { document.body.classList.toggle('nolegend', !state.showLegend); $('#togLegend').classList.toggle('on', state.showLegend); panes.forEach((p) => p.posStratHud()); };
     $('#togLegend').onclick = () => { state.showLegend = !state.showLegend; save(); legTog(); };
     legTog();
     $('#watchClose').onclick = () => $('#togWatch').onclick();
