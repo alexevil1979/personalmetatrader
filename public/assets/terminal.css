@@ -239,7 +239,7 @@ body.nolegend .pane .ohlc{display:none}
 .ctxmenu .mi.on{color:var(--acc)}
 .ctxmenu .mi.on::before{content:'✓ '}
 .ctxmenu .mi small{color:var(--mut)}
-.pane .load{position:absolute;right:70px;top:6px;z-index:5;color:var(--mut)}
+.pane .load{position:absolute;right:98px;top:6px;z-index:5;color:var(--mut)}
 #info{border-top:1px solid var(--line);background:var(--panel);padding:5px 10px}
 #infoGrid{display:flex;gap:18px;flex-wrap:wrap}
 #infoGrid span{color:var(--mut)}#infoGrid b{color:var(--txt);font-weight:600}

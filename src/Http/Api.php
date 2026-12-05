@@ -215,10 +215,14 @@ final class Api
                     }
                 }
                 $endSec = isset($b['endTime']) && is_numeric($b['endTime']) && (int) $b['endTime'] > 0 ? (int) $b['endTime'] : null;
+                $startSec = isset($b['startTime']) && is_numeric($b['startTime']) && (int) $b['startTime'] > 0 ? (int) $b['startTime'] : null;
+                if (session_status() === PHP_SESSION_ACTIVE) {
+                    session_write_close();
+                }
                 self::out(Scripts::run(
                     $uid, (int) ($b['id'] ?? 0), Market::checkCategory((string) ($b['category'] ?? 'linear')),
                     Market::checkSymbol((string) ($b['symbol'] ?? '')), Market::checkTf((string) ($b['tf'] ?? '60')),
-                    $inputs, (int) ($b['limit'] ?? 1500), isset($b['version']) ? (int) $b['version'] : null, $endSec
+                    $inputs, (int) ($b['limit'] ?? 1500), isset($b['version']) ? (int) $b['version'] : null, $endSec, $startSec
                 ));
                 return;
             }

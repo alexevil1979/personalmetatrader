@@ -1029,7 +1029,9 @@
     }
     async load() {
       this.replay = null;
-      this.unsubscribe(); this.dw.setKey(this.cfg.category + ':' + this.cfg.symbol); this.candles = []; this.exhausted = false; this.loadEl.textContent = 'загрузка…';
+      this.unsubscribe(); this.dw.setKey(this.cfg.category + ':' + this.cfg.symbol); this.candles = []; this.exhausted = false; this.loading = false; this.loadEl.textContent = 'загрузка…';
+      for (const st of Object.values(this.mql || {})) { st.key = ''; st.res = null; st.busy = false; }
+      this.clearIndicators();
       this.levelsData = null; applyServiceObjects(this);
       loadLevels(this);
       const token = this.token = (this.token || 0) + 1;
@@ -1121,11 +1123,15 @@
       try {
         const d = await api('candles', { category: this.cfg.category, symbol: this.cfg.symbol, tf: this.cfg.tf, limit: PAGE, end: this.candles[0].time * 1000 - 1 });
         if (token !== this.token) return;
-        if (d.length < 2) this.exhausted = true;
-        if (d.length) {
-          const vr = this.chart.timeScale().getVisibleRange();
-          this.candles = d.filter((k) => k.time < this.candles[0].time).concat(this.candles);
-          this.render(); if (vr) this.chart.timeScale().setVisibleRange(vr);
+        const older = d.filter((k) => k.time < this.candles[0].time);
+        if (!older.length) {
+          this.exhausted = true;
+        } else {
+          if (d.length < 2) this.exhausted = true;
+          const lr = this.chart.timeScale().getVisibleLogicalRange();
+          this.candles = older.concat(this.candles);
+          this.render();
+          if (lr) this.chart.timeScale().setVisibleLogicalRange({ from: lr.from + older.length, to: lr.to + older.length });
         }
       } catch { /* retry on next scroll */ }
       this.loading = false; this.loadEl.textContent = '';
@@ -1238,7 +1244,7 @@
               + `<div class="sh-cell"><span>Комиссия</span><b>${fmtUsd(m.commissionPaid || 0)}</b></div>`
               + `<div class="sh-cell"><span>Депозит</span><b>${capStr}</b></div>`
               + `</div>`
-              + `<div class="sh-foot"><span>На графике: ${spanDays ? spanDays + ' · ' : ''}${spanStr}</span><span>${barsCnt} бар.</span></div>`
+              + `<div class="sh-foot"><span>Период: ${spanDays ? spanDays + ' · ' : ''}${spanStr}</span><span>${barsCnt} бар.</span></div>`
             ))
             + `</div>`
           );
@@ -1323,16 +1329,31 @@
 
     // ---------- MQL scripts ----------
     mqlSt(inst) { return (this.mql = this.mql || {})[inst.uid] || (this.mql[inst.uid] = {}); }
-    mqlKey(inst) { const n = this.candles.length; return [this.replay ? 'R' : 'L', this.cfg.category, this.cfg.symbol, this.cfg.tf, inst.scriptId, inst.version || 0, JSON.stringify(inst.params), n, n ? this.candles[0].time : 0, n ? this.candles[n - 1].time : 0].join('|'); }
+    mqlAnchor() {
+      const cfg = { '1': [30, 45000], '3': [60, 30000], '5': [90, 30000], '15': [180, 20000], '30': [365, 20000], '60': [730, 20000] }[this.cfg.tf];
+      if (!cfg) return { startTime: null, limit: 20000 };
+      const todayUtc = Math.floor(Date.now() / 86400000) * 86400;
+      return { startTime: todayUtc - cfg[0] * 86400, limit: cfg[1] };
+    }
+    mqlKey(inst) {
+      const n = this.candles.length;
+      if (this.replay) return ['R', this.cfg.category, this.cfg.symbol, this.cfg.tf, inst.scriptId, inst.version || 0, JSON.stringify(inst.params), n, n ? this.candles[0].time : 0, n ? this.candles[n - 1].time : 0].join('|');
+      const anc = this.mqlAnchor();
+      return ['L', this.cfg.category, this.cfg.symbol, this.cfg.tf, inst.scriptId, inst.version || 0, JSON.stringify(inst.params), anc.startTime || 0, anc.limit, n ? this.candles[n - 1].time : 0].join('|');
+    }
     async runMql(inst, force) {
       const st = this.mqlSt(inst), key = this.mqlKey(inst);
-      if (st.busy || !this.candles.length || (!force && st.key === key) || (!this.replay && force && Date.now() - (st.at || 0) < 5000)) return;
+      const throttleMs = (st.res && (st.res.bars || 0) > 5000) ? 20000 : 5000;
+      if (st.busy || !this.candles.length || (!force && st.key === key) || (!this.replay && force && (this.loading || Date.now() - (st.at || 0) < throttleMs))) return;
       st.busy = true; st.at = Date.now();
-      const wasReplay = !!this.replay, lastT = this.candles[this.candles.length - 1].time;
-      const body = { id: inst.scriptId, category: this.cfg.category, symbol: this.cfg.symbol, tf: this.cfg.tf, inputs: inst.params, limit: Math.max(1500, Math.min(100000, this.candles.length)), version: inst.version };
+      const tok = this.token, wasReplay = !!this.replay, lastT = this.candles[this.candles.length - 1].time;
+      const anc = wasReplay ? null : this.mqlAnchor();
+      const body = { id: inst.scriptId, category: this.cfg.category, symbol: this.cfg.symbol, tf: this.cfg.tf, inputs: inst.params, limit: wasReplay ? Math.max(1500, Math.min(100000, this.candles.length)) : anc.limit, version: inst.version };
       if (wasReplay) body.endTime = lastT;
+      else if (anc.startTime) body.startTime = anc.startTime;
       try {
         const r = await call('POST', 'mql/run', null, body);
+        if (tok !== this.token) { st.busy = false; return; }
         if (!!this.replay !== wasReplay) { st.busy = false; if (this.main) this.runMql(inst, false); return; }
         const curLast = this.candles.length ? this.candles[this.candles.length - 1].time : 0;
         const fresh = !wasReplay || !(r.ok && r.times && r.times.length && r.times[r.times.length - 1] > curLast);
@@ -1348,7 +1369,10 @@
             if (st.res && st.res.barcolors && st.res.barcolors.some(Boolean)) this.main.setData(this.series(this.candles));
           }
         }
-      } catch (e) { st.err = e.message; if (!wasReplay) logConsole(inst.name, 'err', e.message); st.key = key; }
+      } catch (e) {
+        if (tok !== this.token) { st.busy = false; return; }
+        st.err = e.message; if (!wasReplay) logConsole(inst.name, 'err', e.message); st.key = key;
+      }
       st.busy = false;
       if (this.main && this.mqlKey(inst) !== key) this.runMql(inst, false);
     }
@@ -1358,10 +1382,11 @@
       if (!res) return null;
       if (this.replay && res.times && res.times.length && this.candles.length && res.times[res.times.length - 1] > this.candles[this.candles.length - 1].time) return null;
       const pine = res.info.lang === 'pine';
+      const minT = this.candles.length ? this.candles[0].time : 0;
       if (pine && res.shapes && res.shapes.length) {
         for (const sh of res.shapes) {
           const mt = res.times[sh.bar];
-          if (mt === undefined) continue;
+          if (mt === undefined || mt < minT) continue;
           const up = sh.location === 'abovebar' || sh.location === 'top';
           markers.push({ time: mt, position: up ? 'aboveBar' : 'belowBar', shape: ({ triangleup: 'arrowUp', arrowup: 'arrowUp', labelup: 'arrowUp', flag: 'arrowUp', triangledown: 'arrowDown', arrowdown: 'arrowDown', labeldown: 'arrowDown', square: 'square' })[sh.style] || 'circle', color: sh.color, text: String(sh.text || '') });
         }
@@ -1397,7 +1422,7 @@
         else if (pl.draw === 'arrow') s2 = this.chart.addSeries(LC.LineSeries, { ...base, lineVisible: false, pointMarkersVisible: true, pointMarkersRadius: 3 }, pane);
         else s2 = this.chart.addSeries(LC.LineSeries, base, pane);
         const data = [];
-        for (let i = 0; i < n; i++) { const j = i + (pl.shift || 0); if (j < 0) continue; const v = pl.values[i]; if (v === null) { if (pl.draw !== 'section') data.push({ time: tm(j) }); } else { const pt = { time: tm(j), value: v }; if (pl.colors && pl.colors[i]) pt.color = pl.colors[i]; data.push(pt); } }
+        for (let i = 0; i < n; i++) { const j = i + (pl.shift || 0); if (j < 0) continue; const t = tm(j); if (t < minT) continue; const v = pl.values[i]; if (v === null) { if (pl.draw !== 'section') data.push({ time: t }); } else { const pt = { time: t, value: v }; if (pl.colors && pl.colors[i]) pt.color = pl.colors[i]; data.push(pt); } }
         s2.setData(data); it.series['p' + k] = s2;
         if (!firstSepS) firstSepS = s2;
         if (k === 0) {

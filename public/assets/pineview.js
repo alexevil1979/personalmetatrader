@@ -71,17 +71,26 @@
     visRange(res) {
       const t = res.times || [], n = t.length;
       if (!n) return [0, -1];
+      const c = this.pane.candles;
+      const minBarT = c.length ? c[0].time : -Infinity;
       let lr = null;
       try { lr = this.pane.chart.timeScale().getVisibleLogicalRange(); } catch { /* ignore */ }
-      if (!lr) return [0, n - 1];
-      const dw = this.pane.dw, fromT = dw.lToT(Math.floor(lr.from - this.off) - 2), toT = dw.lToT(Math.ceil(lr.to - this.off) + 2);
+      if (!lr) {
+        let lo = 0, hi = n - 1;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (t[m] < minBarT) lo = m + 1; else hi = m; }
+        return [t[lo] >= minBarT ? lo : n, n - 1];
+      }
+      const dw = this.pane.dw, fromT = Math.max(minBarT, dw.lToT(Math.floor(lr.from - this.off) - 2)), toT = dw.lToT(Math.ceil(lr.to - this.off) + 2);
       let lo = 0, hi = n - 1;
       while (lo < hi) { const m = (lo + hi) >> 1; if (t[m] < fromT) lo = m + 1; else hi = m; }
-      const s = Math.max(0, lo - 1);
-      lo = s; hi = n - 1;
+      let s = t[lo] >= minBarT ? lo : n;
+      if (s > 0 && t[s - 1] >= minBarT) s--;
+      lo = Math.min(s, n - 1); hi = n - 1;
       while (lo < hi) { const m = (lo + hi + 1) >> 1; if (t[m] > toT) hi = m - 1; else lo = m; }
       return [s, Math.min(n - 1, hi + 1)];
     }
+    objTime(res, v, xloc) { return xloc === 'bar_time' ? v / 1000 : this.barTime(res, v); }
+    minCandleTime() { const c = this.pane.candles; return c.length ? c[0].time : -Infinity; }
     drawBg(ctx, res, W, H) {
       if (!res.bg) return;
       const [s, e] = this.visRange(res);
@@ -190,12 +199,18 @@
             ty = Math.max(10, Math.min(H - 10, ty));
             usedTagY.push(ty);
             const tagCol = (pl.colors && pl.colors[lastIdx]) || pl.color || '#2962ff';
-            const shortT = title.replace(/^Активный\s+/i, '').replace(/^Стоп\s+/i, '').replace(/^Лимитка\s+входа/i, 'Лимитка').replace(/^H\/L\s+база/i, 'База');
+            const shortT = title
+              .replace(/^Активный\s+/i, '')
+              .replace(/^Стоп\s+/i, '')
+              .replace(/^Лимитка\s+входа/i, 'Лимитка')
+              .replace(/^H\/L\s+база/i, 'База')
+              .replace(/^Пропуск\s*\(вирт\.\s*SL\)/i, 'Вирт. SL')
+              .replace(/^Пропуск\s*\(вирт\.\s*TP\)/i, 'Вирт. TP');
             const pxStr = Math.abs(lastV) >= 100 ? lastV.toFixed(1) : lastV.toPrecision(5);
             const txt = shortT ? `${shortT} ${pxStr}` : pxStr;
             ctx.font = 'bold 10px "Segoe UI",Arial,sans-serif';
             const tw = ctx.measureText(txt).width;
-            const bw = tw + 10, bh = 15, bx = W - bw - 4, by = ty - bh / 2;
+            const bw = tw + 10, bh = 15, bx = Math.max(4, W - bw - 4), by = ty - bh / 2;
             ctx.fillStyle = tagCol;
             ctx.beginPath();
             if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 3);
@@ -204,14 +219,16 @@
             ctx.fillStyle = '#ffffff';
             ctx.textAlign = 'right';
             ctx.textBaseline = 'middle';
-            ctx.fillText(txt, W - 9, ty + 0.5);
+            ctx.fillText(txt, bx + bw - 5, ty + 0.5);
           }
         }
       }
       ctx.setLineDash([]);
     }
     drawLines(ctx, res, W, H) {
+      const minT = this.minCandleTime();
       for (const l of res.lines || []) {
+        if (l.extend === 'none' && Math.max(this.objTime(res, l.x1, l.xloc), this.objTime(res, l.x2, l.xloc)) < minT) continue;
         const bt = (v) => (l.xloc === 'bar_time' ? this.Xt(v) : this.X(res, v));
         let x1 = bt(l.x1), x2 = bt(l.x2); const y1 = this.Y(l.y1), y2 = this.Y(l.y2);
         if (x1 === null || x2 === null || y1 === null || y2 === null) continue;
@@ -230,7 +247,9 @@
       ctx.setLineDash([]);
     }
     drawBoxes(ctx, res, W, H) {
+      const minT = this.minCandleTime();
       for (const b of res.boxes || []) {
+        if (b.extend === 'none' && Math.max(this.objTime(res, b.left, b.xloc), this.objTime(res, b.right, b.xloc)) < minT) continue;
         const bt = (v) => (b.xloc === 'bar_time' ? this.Xt(v) : this.X(res, v));
         let x1 = bt(b.left), x2 = bt(b.right); const y1 = this.Y(b.top), y2 = this.Y(b.bottom);
         if (x1 === null || x2 === null || y1 === null || y2 === null) continue;
@@ -243,7 +262,9 @@
       }
     }
     drawLabels(ctx, res, W) {
+      const minT = this.minCandleTime();
       for (const lb of res.labels || []) {
+        if (this.objTime(res, lb.x, lb.xloc) < minT) continue;
         const bi = lb.xloc === 'bar_time' ? null : lb.x, x = lb.xloc === 'bar_time' ? this.Xt(lb.x) : this.X(res, bi);
         if (x === null || x < -150 || x > W + 150) continue;
         let ay, style = lb.style;

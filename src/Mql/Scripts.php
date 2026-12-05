@@ -187,14 +187,16 @@ final class Scripts
         return self::exec(['mode' => 'describe', 'lang' => $r['lang'], 'source' => self::source($uid, $id, $r['lang'], (int) $r['current_version'])]);
     }
 
-    public static function run(int $uid, int $id, string $cat, string $sym, string $tf, array $inputs, int $limit, ?int $ver = null, ?int $endSec = null): array
+    public static function run(int $uid, int $id, string $cat, string $sym, string $tf, array $inputs, int $limit, ?int $ver = null, ?int $endSec = null, ?int $startSec = null): array
     {
         $r = self::row($uid, $id);
         if (!in_array($r['lang'], ['mq4', 'mq5', 'pine'], true)) {
             return ['ok' => false, 'error' => 'EX4/EX5 не исполняются: нужна среда MetaTrader (см. docs/MQL.md)', 'kind' => 'unsupported'];
         }
         $limit = max(50, min(100000, $limit));
-        $candles = Market::candlesN($cat, $sym, $tf, $limit, $endSec);
+        $candles = ($startSec !== null && $startSec > 0)
+            ? Market::candlesRange($cat, $sym, $tf, $startSec, $endSec ?? time(), $limit)
+            : Market::candlesN($cat, $sym, $tf, $limit, $endSec);
         $info = Db::pdo()->prepare('SELECT price_scale, tick_size FROM trading_symbols WHERE exchange_id=1 AND category=? AND symbol=?');
         $info->execute([$cat, $sym]);
         $si = $info->fetch() ?: ['price_scale' => 2, 'tick_size' => 0.01];
@@ -217,7 +219,7 @@ final class Scripts
                 if ($sec < $mainSec) {
                     return ['ok' => false, 'error' => 'request.security: таймфрейм "' . $stf . '" ниже таймфрейма графика — не поддерживается', 'kind' => 'mql'];
                 }
-                $htfBars = Market::candlesN($cat, $sym, (string) $stf, min(100000, (int) ceil($limit * $mainSec / $sec) + 10), $endSec);
+                $htfBars = Market::candlesN($cat, $sym, (string) $stf, min(100000, (int) ceil(max(1, count($candles)) * $mainSec / $sec) + 10), $endSec);
                 // Prevent future OHLC leakage on the currently forming HTF bar during replay
                 if ($endSec !== null && $htfBars) {
                     $lastIdx = count($htfBars) - 1;
