@@ -9,6 +9,26 @@
   let csrf = '', tChart = null, tLast = null, tShown = 0, tPctMode = false, tTab = 'over', optRows = [], curInputsMeta = [];
 
   const PRESETS = {
+    nwe_h1_bal: {
+      scriptName: 'Nadaraya-Watson Envelope — Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO H1 Баланс: Пробой h=12 m=3 · D1 EMA50 + EMA200 · SL 3.5 ATR (Риск 3% ≤3x ×1.25)', hBw: 12.0, mult: 3.0, sigMode: 'Пробой конверта (Тренд)', emaLen: 200, d1EmaLen: 50, reverseOnOpp: true, slAtr: 3.5, riskPct: 3.0, maxLev: 3.0, winMult: 1.25 },
+    },
+    nwe_h1_uni: {
+      scriptName: 'Nadaraya-Watson Envelope — Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO H1 Универсал: Пробой h=16 m=3 · D1 EMA50 · SL 3.0 ATR (Риск 3% ≤3x ×1.25)', hBw: 16.0, mult: 3.0, sigMode: 'Пробой конверта (Тренд)', emaLen: 0, d1EmaLen: 50, reverseOnOpp: true, slAtr: 3.0, riskPct: 3.0, maxLev: 3.0, winMult: 1.25 },
+    },
+    nwe_h1_safe: {
+      scriptName: 'Nadaraya-Watson Envelope — Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO H1 Сейф: Пробой h=12 m=3 · D1 EMA50 · SL 3.5 ATR (Риск 2% ≤2.5x)', hBw: 12.0, mult: 3.0, sigMode: 'Пробой конверта (Тренд)', emaLen: 0, d1EmaLen: 50, reverseOnOpp: true, slAtr: 3.5, riskPct: 2.0, maxLev: 2.5, winMult: 1.0 },
+    },
+    nwe_m15_pro: {
+      scriptName: 'Nadaraya-Watson Envelope — Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO M15: Пробой h=12 m=3 · D1 EMA50 · SL 3.5 ATR (Риск 2.5% ≤2.5x)', hBw: 12.0, mult: 3.0, sigMode: 'Пробой конверта (Тренд)', emaLen: 0, d1EmaLen: 50, reverseOnOpp: true, slAtr: 3.5, riskPct: 2.5, maxLev: 2.5, winMult: 1.0 },
+    },
     ma_h1_pro: {
       scriptName: 'MA Cross + Retest Strategy',
       cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
