@@ -11,8 +11,18 @@
   const PRESETS = {
     pctf_h1: {
       scriptName: 'Price Channel + Trend Flip — Strategy',
-      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '365', cap: '10000', comm: '0.055', slip: '0',
-      inputs: { signalSource: 'Trend Flip (↑ / ↓)', tradeDir: 'Обе стороны', invertDir: false, htfFilter: 'Выкл', length: 20, slPct: 0, tpPct: 0, showArrows: true },
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO Универсал (H1): H4+D1+EMA200 · SL 4.5 / Trail 8→3.5 ATR (Риск 3% ×1.25)', htfFilter: 'По H4 + D1', emaLen: 200, exitOnFlip: false, slAtr: 4.5, tpAtr: 0, trailActAtr: 8.0, trailAtr: 3.5, riskPct: 3.0, maxLev: 3.0, winMult: 1.25 },
+    },
+    pctf_h1_1x: {
+      scriptName: 'Price Channel + Trend Flip — Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO 1x Без плеча (H1): H4+D1+EMA200 · SL 3.5 / Trail 8→4.0 ATR', htfFilter: 'По H4 + D1', emaLen: 200, exitOnFlip: false, slAtr: 3.5, tpAtr: 0, trailActAtr: 8.0, trailAtr: 4.0, riskPct: 0, maxLev: 1.0, winMult: 1.0 },
+    },
+    pctf_h1_safe: {
+      scriptName: 'Price Channel + Trend Flip — Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO Сейф (H1): H4+D1+EMA200 · SL 4.5 / Trail 8→3.5 ATR (Риск 2% ≤2.5x)', htfFilter: 'По H4 + D1', emaLen: 200, exitOnFlip: false, slAtr: 4.5, tpAtr: 0, trailActAtr: 8.0, trailAtr: 3.5, riskPct: 2.0, maxLev: 2.5, winMult: 1.0 },
     },
     step_v2_bal: {
       scriptName: 'Step Pullback v2 (PRO)',

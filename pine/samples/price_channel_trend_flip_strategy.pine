@@ -2,32 +2,81 @@
 strategy("Price Channel + Trend Flip — Strategy", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
 
 // ==========================================
-// ПАРАМЕТРЫ СТРАТЕГИИ
+// ПРЕСЕТЫ (УЛУЧШЕНИЯ ДЛЯ H1)
+// ==========================================
+preset = input.string("PRO Универсал (H1): H4+D1+EMA200 · SL 4.5 / Trail 8→3.5 ATR (Риск 3% ×1.25)", "Готовый пресет", options=["Ручной (параметры ниже)", "PRO Универсал (H1): H4+D1+EMA200 · SL 4.5 / Trail 8→3.5 ATR (Риск 3% ×1.25)", "PRO 1x Без плеча (H1): H4+D1+EMA200 · SL 3.5 / Trail 8→4.0 ATR", "PRO Сейф (H1): H4+D1+EMA200 · SL 4.5 / Trail 8→3.5 ATR (Риск 2% ≤2.5x)", "Базовый (голые стрелки, переворот без фильтров)"], group="Пресет")
+
+// ==========================================
+// РУЧНЫЕ НАСТРОЙКИ
 // ==========================================
 signalSource = input.string("Trend Flip (↑ / ↓)", "Источник сигналов", options=["Trend Flip (↑ / ↓)", "Price Channel (BUY / SELL)", "Оба (Trend Flip + Price Channel)"], group="Сигналы")
 tradeDir = input.string("Обе стороны", "Направление торговли", options=["Обе стороны", "Только Long", "Только Short"], group="Сигналы")
 invertDir = input.bool(false, "Инвертировать сигналы (контртренд)", group="Сигналы")
-htfFilter = input.string("Выкл", "Фильтр старшего ТФ", options=["Выкл", "По H4 Trend Flip", "По D1 Trend Flip", "По H4 + D1"], group="Сигналы")
+htfFilter = input.string("По H4 + D1", "Фильтр старшего ТФ", options=["Выкл", "По H4 Trend Flip", "По D1 Trend Flip", "По H4 + D1"], group="Сигналы")
+emaLen = input.int(200, "EMA фильтр тренда (0 = выкл)", minval=0, maxval=1000, step=10, group="Сигналы")
 length = input.int(20, "Price Channel: Length", minval=1, group="Сигналы")
 
-slPct = input.float(0.0, "Стоп-лосс (% от входа, 0 = выкл)", minval=0.0, maxval=50.0, step=0.5, group="Выход (опционально)")
-tpPct = input.float(0.0, "Тейк-профит (% от входа, 0 = выкл)", minval=0.0, maxval=100.0, step=0.5, group="Выход (опционально)")
+exclBadHours = input.bool(false, "Исключать шумные часы UTC (00, 11, 16, 17, 19)", group="Время и паузы")
+exclWeekends = input.bool(false, "Исключать выходные (Сб–Вс UTC)", group="Время и паузы")
+cooldownBars = input.int(2, "Пауза после закрытия (баров)", minval=0, maxval=48, group="Время и паузы")
 
+exitOnFlip = input.bool(false, "Закрывать / переворачивать по обратной стрелке", group="Выход: ATR SL / TP / Трейлинг")
+atrLen = input.int(14, "Период ATR", minval=2, maxval=100, group="Выход: ATR SL / TP / Трейлинг")
+slAtr = input.float(4.5, "Стоп-лосс (× ATR, 0 = выкл)", minval=0.0, maxval=20.0, step=0.5, group="Выход: ATR SL / TP / Трейлинг")
+tpAtr = input.float(0.0, "Тейк-профит (× ATR, 0 = без потолка)", minval=0.0, maxval=50.0, step=0.5, group="Выход: ATR SL / TP / Трейлинг")
+trailActAtr = input.float(8.0, "Трейлинг: активация (+R/ATR, 0 = выкл)", minval=0.0, maxval=30.0, step=0.5, group="Выход: ATR SL / TP / Трейлинг")
+trailAtr = input.float(3.5, "Трейлинг: отступ (× ATR)", minval=0.5, maxval=20.0, step=0.5, group="Выход: ATR SL / TP / Трейлинг")
+
+riskPct = input.float(3.0, "Риск на сделку (% депозита, 0 = 1x)", minval=0.0, maxval=25.0, step=0.5, group="Управление капиталом")
+maxLev = input.float(3.0, "Макс. плечо (при риске > 0)", minval=1.0, maxval=20.0, step=0.5, group="Управление капиталом")
+winMult = input.float(1.25, "Анти-Мартингейл: множитель после +", minval=1.0, maxval=3.0, step=0.05, group="Управление капиталом")
+winMaxSteps = input.int(2, "Анти-Мартингейл: макс. шагов", minval=1, maxval=5, group="Управление капиталом")
+
+showLevels = input.bool(true, "Показывать SL / Трейлинг и TP", group="Визуализация")
+showEma = input.bool(true, "Показывать EMA тренда", group="Визуализация")
 showArrows = input.bool(true, "Показывать стрелки Trend Flip", group="Визуализация")
 showFlipLines = input.bool(false, "Показывать линии уровней Trend Flip", group="Визуализация")
 showPcLines = input.bool(false, "Показывать линии Price Channel", group="Визуализация")
 showDirTable = input.bool(true, "Показывать таблицу направления", group="Визуализация")
 
+bool isProU = preset == "PRO Универсал (H1): H4+D1+EMA200 · SL 4.5 / Trail 8→3.5 ATR (Риск 3% ×1.25)"
+bool isPro1 = preset == "PRO 1x Без плеча (H1): H4+D1+EMA200 · SL 3.5 / Trail 8→4.0 ATR"
+bool isProS = preset == "PRO Сейф (H1): H4+D1+EMA200 · SL 4.5 / Trail 8→3.5 ATR (Риск 2% ≤2.5x)"
+bool isRaw  = preset == "Базовый (голые стрелки, переворот без фильтров)"
+bool anyP   = isProU or isPro1 or isProS or isRaw
+
+string effSrc      = anyP ? "Trend Flip (↑ / ↓)" : signalSource
+string effDir      = anyP ? "Обе стороны" : tradeDir
+bool effInv        = anyP ? false : invertDir
+string effHtf      = isRaw ? "Выкл" : anyP ? "По H4 + D1" : htfFilter
+int effEmaLen      = isRaw ? 0 : anyP ? 200 : emaLen
+int effPcLen       = length
+bool effNoBadH     = anyP ? false : exclBadHours
+bool effNoWknd     = anyP ? false : exclWeekends
+int effCooldown    = isRaw ? 0 : anyP ? 2 : cooldownBars
+bool effExitFlip   = isRaw ? true : anyP ? false : exitOnFlip
+int effAtrLen      = anyP ? 14 : atrLen
+float effSlAtr     = isRaw ? 0.0 : isPro1 ? 3.5 : (isProU or isProS) ? 4.5 : slAtr
+float effTpAtr     = anyP ? 0.0 : tpAtr
+float effTrailAct  = isRaw ? 0.0 : anyP ? 8.0 : trailActAtr
+float effTrailAtr  = isRaw ? 0.0 : isPro1 ? 4.0 : (isProU or isProS) ? 3.5 : trailAtr
+float effRisk      = isProU ? 3.0 : isProS ? 2.0 : (isPro1 or isRaw) ? 0.0 : riskPct
+float effMaxLev    = isProU ? 3.0 : isProS ? 2.5 : (isPro1 or isRaw) ? 1.0 : maxLev
+float effWinMult   = isProU ? 1.25 : anyP ? 1.0 : winMult
+int effWinMax      = anyP ? 2 : winMaxSteps
+
 // ==========================================
-// PRICE CHANNEL
+// БАЗОВЫЕ ИНДИКАТОРЫ
 // ==========================================
-upper = ta.highest(high, length)
-lower = ta.lowest(low, length)
+float atrVal = ta.atr(effAtrLen)
+float emaVal = effEmaLen > 0 ? ta.ema(close, effEmaLen) : na
+upper = ta.highest(high, effPcLen)
+lower = ta.lowest(low, effPcLen)
 bool pcLong = high == upper[1]
 bool pcShort = low == lower[1]
 
 // ==========================================
-// ДАННЫЕ H4 И D1 ДЛЯ ОПЦИОНАЛЬНОГО ФИЛЬТРА
+// ДАННЫЕ H4 И D1 ДЛЯ ФИЛЬТРА СТАРШЕГО ТФ
 // ==========================================
 [h4Open, h4Close] = request.security(syminfo.tickerid, "240", [open, close], lookahead=barmerge.lookahead_off)
 [d1Open, d1Close] = request.security(syminfo.tickerid, "D", [open, close], lookahead=barmerge.lookahead_off)
@@ -165,48 +214,136 @@ if not na(d1Close) and not na(d1Open)
                 d1ExtremeOpen := d1Open
 
 // ==========================================
-// КОМБИНИРОВАНИЕ СИГНАЛОВ И ФИЛЬТРОВ
+// УПРАВЛЕНИЕ ПОЗИЦИЕЙ И ВЫХОДАМИ (ATR SL/TP + ТРЕЙЛИНГ)
 // ==========================================
-bool rawLong = signalSource == "Trend Flip (↑ / ↓)" ? tfLong : signalSource == "Price Channel (BUY / SELL)" ? pcLong : (tfLong or pcLong)
-bool rawShort = signalSource == "Trend Flip (↑ / ↓)" ? tfShort : signalSource == "Price Channel (BUY / SELL)" ? pcShort : (tfShort or pcShort)
+var int prevClosed = 0
+var int winStreak = 0
+var int lastExitBar = -9999
+var bool inPos = false
+var float curEntry = na
+var float curAtr = na
+var float pendAtr = na
+var float curSl = na
+var float curTp = na
+var bool trActive = false
+var float trBest = na
 
-bool sigLong = invertDir ? rawShort : rawLong
-bool sigShort = invertDir ? rawLong : rawShort
+if strategy.closedtrades > prevClosed
+    float lastProfit = strategy.closedtrades.profit(strategy.closedtrades - 1)
+    winStreak := lastProfit >= 0.0 ? winStreak + 1 : 0
+    lastExitBar := bar_index
+    inPos := false
+    curEntry := na
+    curAtr := na
+    curSl := na
+    curTp := na
+    trActive := false
+    trBest := na
+    prevClosed := strategy.closedtrades
 
-bool h4OkL = htfFilter == "Выкл" or htfFilter == "По D1 Trend Flip" or h4Trend == "up"
-bool h4OkS = htfFilter == "Выкл" or htfFilter == "По D1 Trend Flip" or h4Trend == "down"
-bool d1OkL = htfFilter == "Выкл" or htfFilter == "По H4 Trend Flip" or d1Trend == "up"
-bool d1OkS = htfFilter == "Выкл" or htfFilter == "По H4 Trend Flip" or d1Trend == "down"
-bool okL = h4OkL and d1OkL
-bool okS = h4OkS and d1OkS
+if strategy.position_size != 0
+    if not inPos
+        inPos := true
+        curEntry := strategy.opentrades.entry_price(0)
+        curAtr := na(pendAtr) ? atrVal : pendAtr
+        curSl := effSlAtr > 0.0 and not na(curAtr) ? (strategy.position_size > 0 ? curEntry - effSlAtr * curAtr : curEntry + effSlAtr * curAtr) : na
+        curTp := effTpAtr > 0.0 and not na(curAtr) ? (strategy.position_size > 0 ? curEntry + effTpAtr * curAtr : curEntry - effTpAtr * curAtr) : na
+        trActive := false
+        trBest := curEntry
 
-if sigLong
-    if tradeDir != "Только Short" and okL
-        strategy.entry("Long", strategy.long, comment=invertDir ? "Inv ↑" : "TF ↑")
-    else if strategy.position_size < 0
-        strategy.close("Short", comment="Exit S")
-
-if sigShort
-    if tradeDir != "Только Long" and okS
-        strategy.entry("Short", strategy.short, comment=invertDir ? "Inv ↓" : "TF ↓")
-    else if strategy.position_size > 0
-        strategy.close("Long", comment="Exit L")
-
-if (slPct > 0.0 or tpPct > 0.0) and strategy.position_size != 0
-    float avgPx = strategy.position_avg_price
-    if not na(avgPx) and avgPx > 0.0
+    if effTrailAtr > 0.0 and effTrailAct > 0.0 and not na(curAtr)
         if strategy.position_size > 0
-            float slPx = slPct > 0.0 ? avgPx * (1.0 - slPct / 100.0) : na
-            float tpPx = tpPct > 0.0 ? avgPx * (1.0 + tpPct / 100.0) : na
-            strategy.exit("ExitL", "Long", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
+            if not trActive and high >= curEntry + effTrailAct * curAtr
+                trActive := true
+                trBest := math.max(curEntry + effTrailAct * curAtr, high)
+            if trActive
+                trBest := math.max(trBest, high)
+                float tsPx = trBest - effTrailAtr * curAtr
+                curSl := na(curSl) ? tsPx : math.max(curSl, tsPx)
         else
-            float slPx = slPct > 0.0 ? avgPx * (1.0 + slPct / 100.0) : na
-            float tpPx = tpPct > 0.0 ? avgPx * (1.0 - tpPct / 100.0) : na
-            strategy.exit("ExitS", "Short", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
+            if not trActive and low <= curEntry - effTrailAct * curAtr
+                trActive := true
+                trBest := math.min(curEntry - effTrailAct * curAtr, low)
+            if trActive
+                trBest := math.min(trBest, low)
+                float tsPx = trBest + effTrailAtr * curAtr
+                curSl := na(curSl) ? tsPx : math.min(curSl, tsPx)
+
+    if not na(curSl) or not na(curTp)
+        if strategy.position_size > 0
+            strategy.exit("ExitL", "Long", stop=curSl, limit=curTp, comment_loss=trActive ? "Trail" : "SL", comment_profit="TP")
+        else
+            strategy.exit("ExitS", "Short", stop=curSl, limit=curTp, comment_loss=trActive ? "Trail" : "SL", comment_profit="TP")
+else
+    inPos := false
+
+// ==========================================
+// ФИЛЬТРЫ СИГНАЛОВ И ВХОДЫ
+// ==========================================
+bool rawLong = effSrc == "Trend Flip (↑ / ↓)" ? tfLong : effSrc == "Price Channel (BUY / SELL)" ? pcLong : (tfLong or pcLong)
+bool rawShort = effSrc == "Trend Flip (↑ / ↓)" ? tfShort : effSrc == "Price Channel (BUY / SELL)" ? pcShort : (tfShort or pcShort)
+
+bool sigLong = effInv ? rawShort : rawLong
+bool sigShort = effInv ? rawLong : rawShort
+
+bool emaOkL = effEmaLen == 0 or na(emaVal) or close > emaVal
+bool emaOkS = effEmaLen == 0 or na(emaVal) or close < emaVal
+bool h4OkL = effHtf == "Выкл" or effHtf == "По D1 Trend Flip" or h4Trend == "up"
+bool h4OkS = effHtf == "Выкл" or effHtf == "По D1 Trend Flip" or h4Trend == "down"
+bool d1OkL = effHtf == "Выкл" or effHtf == "По H4 Trend Flip" or d1Trend == "up"
+bool d1OkS = effHtf == "Выкл" or effHtf == "По H4 Trend Flip" or d1Trend == "down"
+
+int hrUtc = hour(time, "UTC")
+int dowUtc = dayofweek(time, "UTC")
+bool isBadHr = hrUtc == 0 or hrUtc == 11 or hrUtc == 16 or hrUtc == 17 or hrUtc == 19
+bool isWknd = dowUtc == dayofweek.saturday or dowUtc == dayofweek.sunday
+bool timeOk = (not effNoBadH or not isBadHr) and (not effNoWknd or not isWknd)
+
+bool okL = emaOkL and h4OkL and d1OkL and timeOk
+bool okS = emaOkS and h4OkS and d1OkS and timeOk
+bool canEnterFlat = strategy.position_size == 0 and (bar_index - lastExitBar >= effCooldown)
+
+if effExitFlip
+    if sigLong
+        if effDir != "Только Short" and okL
+            pendAtr := atrVal
+            strategy.entry("Long", strategy.long, comment=effInv ? "Inv ↑" : "TF ↑")
+        else if strategy.position_size < 0
+            strategy.close("Short", comment="Exit S")
+    if sigShort
+        if effDir != "Только Long" and okS
+            pendAtr := atrVal
+            strategy.entry("Short", strategy.short, comment=effInv ? "Inv ↓" : "TF ↓")
+        else if strategy.position_size > 0
+            strategy.close("Long", comment="Exit L")
+else if canEnterFlat and not na(atrVal) and atrVal > 0.0
+    float slDist = effSlAtr > 0.0 ? effSlAtr * atrVal : 0.0
+    float slFrac = close > 0.0 and slDist > 0.0 ? slDist / close : 0.0
+    float rm = effWinMult > 1.0 and winStreak > 0 ? math.pow(effWinMult, math.min(winStreak, effWinMax)) : 1.0
+    float lev = effRisk > 0.0 and slFrac > 0.0 ? math.min(effMaxLev, (effRisk * rm / 100.0) / slFrac) : 1.0
+    float orderQty = strategy.equity > 0.0 ? (strategy.equity * lev) / close : na
+
+    if sigLong and effDir != "Только Short" and okL and not na(orderQty) and orderQty > 0.0
+        pendAtr := atrVal
+        strategy.entry("Long", strategy.long, qty=orderQty, comment="PRO ↑")
+        float initSl = effSlAtr > 0.0 ? close - effSlAtr * atrVal : na
+        float initTp = effTpAtr > 0.0 ? close + effTpAtr * atrVal : na
+        if not na(initSl) or not na(initTp)
+            strategy.exit("ExitL", "Long", stop=initSl, limit=initTp, comment_loss="SL", comment_profit="TP")
+    else if sigShort and effDir != "Только Long" and okS and not na(orderQty) and orderQty > 0.0
+        pendAtr := atrVal
+        strategy.entry("Short", strategy.short, qty=orderQty, comment="PRO ↓")
+        float initSl = effSlAtr > 0.0 ? close + effSlAtr * atrVal : na
+        float initTp = effTpAtr > 0.0 ? close - effTpAtr * atrVal : na
+        if not na(initSl) or not na(initTp)
+            strategy.exit("ExitS", "Short", stop=initSl, limit=initTp, comment_loss="SL", comment_profit="TP")
 
 // ==========================================
 // ВИЗУАЛИЗАЦИЯ НА ГРАФИКЕ
 // ==========================================
+plot(showEma and effEmaLen > 0 ? emaVal : na, "EMA тренда", color=#2962ff, linewidth=1)
+plot(showLevels and inPos ? curSl : na, "Стоп / Трейлинг SL", color=trActive ? #26a69a : #ef5350, linewidth=2)
+plot(showLevels and inPos ? curTp : na, "Тейк TP", color=#26a69a, linewidth=2)
 plot(showPcLines ? upper : na, "PC Верхняя", color=#4caf50, linewidth=1)
 plot(showPcLines ? lower : na, "PC Нижняя", color=#f23645, linewidth=1)
 plot(showFlipLines ? lastUpLvl : na, "TF Уровень ↑", color=#089981, linewidth=1)
