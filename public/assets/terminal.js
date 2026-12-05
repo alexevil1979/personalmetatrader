@@ -1196,8 +1196,6 @@
           const presetChips = [];
           if (isNamedPreset) {
             presetChips.push(`<span class="sh-badge">${esc(presetVal)}</span>`);
-            const dirInp = inputsList.find((q) => q.name === 'startDir');
-            if (dirInp) presetChips.push(`<span class="sh-chip">Старт: ${esc(String(effVal(dirInp)))}</span>`);
           } else {
             if (inst.presetName) presetChips.push(`<span class="sh-badge">★ ${esc(inst.presetName)}</span>`);
             if (inputsList.length) {
@@ -3059,6 +3057,7 @@ if showLabels and ta.crossunder(close, ma)
     if (inst.type === 'mql' && 'stepPts' in p) {
       let s = `${pane.tfLabel()} · ${p.stepPts} / ${p.tpOverPct}%`;
       if (+p.slStepPct > 0) s += ` / SL ${p.slStepPct}%`;
+      if (+p.riskPct > 0) s += ` / Р.${p.riskPct}%`;
       if (+p.skipAfterSl > 0) s += ` / Пр.${p.skipAfterSl}`;
       return s;
     }
@@ -3127,7 +3126,7 @@ if showLabels and ta.crossunder(close, ma)
       }
     }
   }
-  const PRESET_OVERRIDDEN = new Set(['stepPts', 'tpOverPct', 'slStepPct', 'ddTrigPct', 'skipAfterSl', 'rearmOnVirtSl']);
+  const PRESET_OVERRIDDEN = new Set(['stepPts', 'tpOverPct', 'slStepPct', 'ddTrigPct', 'startDir', 'riskPct', 'maxLev', 'skipAfterSl', 'rearmOnVirtSl']);
   function syncIcPresetUi(body) {
     if (!body) return;
     const pEl = body.querySelector('[data-ic-mp="preset"]');

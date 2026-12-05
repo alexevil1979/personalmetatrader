@@ -11,18 +11,18 @@
   const PRESETS = {
     step_v1_opt: {
       scriptName: 'Step Pullback v1 (Лимитка + Динам. TP)',
-      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
-      inputs: { preset: 'Топ-1: 1500 / 2.0% / 65% (Пропуск 2)', stepPts: 1500, tpOverPct: 2.0, slStepPct: 0, ddTrigPct: 65, startDir: 'Long', skipAfterSl: 2, rearmOnVirtSl: false, showLevels: true },
+      cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '180', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Топ-1 (M15): 4200 / 15% / SL 30% (Пр.2, Риск 5% ≤3x)', stepPts: 4200, tpOverPct: 15.0, slStepPct: 30, ddTrigPct: 65, startDir: 'Short', riskPct: 5.0, maxLev: 3.0, skipAfterSl: 2, rearmOnVirtSl: false, showLevels: true },
     },
     step_v1_1800: {
       scriptName: 'Step Pullback v1 (Лимитка + Динам. TP)',
-      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
-      inputs: { preset: 'Топ-2: 1800 / 2.0% / 65% (Без пропуска)', stepPts: 1800, tpOverPct: 2.0, slStepPct: 0, ddTrigPct: 65, startDir: 'Long', skipAfterSl: 0, rearmOnVirtSl: false, showLevels: true },
+      cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Топ-2 (M15 OOS): 1800 / 10% / SL 80% (Пр.2, Риск 5% ≤3x)', stepPts: 1800, tpOverPct: 10.0, slStepPct: 80, ddTrigPct: 20, startDir: 'Long', riskPct: 5.0, maxLev: 3.0, skipAfterSl: 2, rearmOnVirtSl: false, showLevels: true },
     },
     step_v1: {
       scriptName: 'Step Pullback v1 (Лимитка + Динам. TP)',
-      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
-      inputs: { preset: 'Ручной (параметры ниже)', stepPts: 1500, tpOverPct: 0.2, slStepPct: 0, ddTrigPct: 20, startDir: 'Long', skipAfterSl: 1, rearmOnVirtSl: false, showLevels: true },
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Топ-3 (H1 1x): 3500 / 10% / SL 50% (Без плеча)', stepPts: 3500, tpOverPct: 10.0, slStepPct: 50, ddTrigPct: 1, startDir: 'Long', riskPct: 0, maxLev: 1.0, skipAfterSl: 0, rearmOnVirtSl: false, showLevels: true },
     },
     m1_v5: {
       scriptName: 'M1 V5: Гибрид (V1+V2+V3)',

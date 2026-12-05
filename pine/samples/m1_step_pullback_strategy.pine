@@ -1,13 +1,16 @@
 //@version=5
 strategy("Step Pullback v1 (Лимитка + Динам. TP)", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
 
-preset = input.string("Топ-1: 1500 / 2.0% / 65% (Пропуск 2)", "Готовый пресет", options=["Ручной (параметры ниже)", "Топ-1: 1500 / 2.0% / 65% (Пропуск 2)", "Топ-2: 1800 / 2.0% / 65% (Без пропуска)", "Топ-3: 2600 / 0.6% / 65% (Пропуск 2)"], group="Пресет")
+preset = input.string("Топ-1 (M15): 4200 / 15% / SL 30% (Пр.2, Риск 5% ≤3x)", "Готовый пресет", options=["Ручной (параметры ниже)", "Топ-1 (M15): 4200 / 15% / SL 30% (Пр.2, Риск 5% ≤3x)", "Топ-2 (M15 OOS): 1800 / 10% / SL 80% (Пр.2, Риск 5% ≤3x)", "Топ-3 (H1 1x): 3500 / 10% / SL 50% (Без плеча)", "Классика (M1 1x): 1500 / 2.0% / 1:1 (Пр.2)"], group="Пресет")
 
-stepPts = input.float(1500.0, "Шаг отката (пункты)", minval=1.0, step=50.0, group="Ручные настройки")
-tpOverPct = input.float(2.0, "Перехай/перелой для TP (%)", minval=0.0, maxval=5.0, step=0.05, group="Ручные настройки")
-slStepPct = input.float(0.0, "Стоп SL (% от отката, 0 = 1:1 к TP)", minval=0.0, maxval=1000.0, step=10.0, group="Ручные настройки")
+stepPts = input.float(4200.0, "Шаг отката (пункты)", minval=1.0, step=50.0, group="Ручные настройки")
+tpOverPct = input.float(15.0, "Перехай/перелой для TP (%)", minval=0.0, maxval=50.0, step=0.5, group="Ручные настройки")
+slStepPct = input.float(30.0, "Стоп SL (% от отката, 0 = 1:1 к TP)", minval=0.0, maxval=1000.0, step=5.0, group="Ручные настройки")
 ddTrigPct = input.float(65.0, "Просадка для сдвига TP (% от SL)", minval=0.0, maxval=95.0, step=5.0, group="Ручные настройки")
 startDir = input.string("Long", "Стартовое направление", options=["Long", "Short"], group="Ручные настройки")
+
+riskPct = input.float(0.0, "Риск на сделку (% депозита, 0 = 1x)", minval=0.0, maxval=25.0, step=0.5, group="Управление капиталом")
+maxLev = input.float(3.0, "Макс. плечо (при риске > 0)", minval=1.0, maxval=20.0, step=0.5, group="Управление капиталом")
 
 skipAfterSl = input.int(2, "Пропускать сделок после SL (0 = выкл)", minval=0, maxval=5, group="Пропуск после SL")
 rearmOnVirtSl = input.bool(false, "Продлевать пропуск, если пропущенная тоже в SL", group="Пропуск после SL")
@@ -17,16 +20,21 @@ showPending = input.bool(true, "Показывать лимитку входа",
 showBase = input.bool(false, "Показывать базу H/L", group="Визуализация")
 showVirtual = input.bool(false, "Показывать пропущенные (виртуальные) сделки", group="Визуализация")
 
-bool isP1 = preset == "Топ-1: 1500 / 2.0% / 65% (Пропуск 2)"
-bool isP2 = preset == "Топ-2: 1800 / 2.0% / 65% (Без пропуска)"
-bool isP3 = preset == "Топ-3: 2600 / 0.6% / 65% (Пропуск 2)"
+bool isP1 = preset == "Топ-1 (M15): 4200 / 15% / SL 30% (Пр.2, Риск 5% ≤3x)"
+bool isP2 = preset == "Топ-2 (M15 OOS): 1800 / 10% / SL 80% (Пр.2, Риск 5% ≤3x)"
+bool isP3 = preset == "Топ-3 (H1 1x): 3500 / 10% / SL 50% (Без плеча)"
+bool isP4 = preset == "Классика (M1 1x): 1500 / 2.0% / 1:1 (Пр.2)"
+bool anyP = isP1 or isP2 or isP3 or isP4
 
-float effStep = isP1 ? 1500.0 : isP2 ? 1800.0 : isP3 ? 2600.0 : stepPts
-float effTpOver = isP1 ? 2.0 : isP2 ? 2.0 : isP3 ? 0.6 : tpOverPct
-float effSlPct = (isP1 or isP2 or isP3) ? 0.0 : slStepPct
-float effDdTrig = (isP1 or isP2 or isP3) ? 65.0 : ddTrigPct
-int effSkip = isP1 ? 2 : isP2 ? 0 : isP3 ? 2 : skipAfterSl
-bool effRearm = (isP1 or isP2 or isP3) ? false : rearmOnVirtSl
+float effStep = isP1 ? 4200.0 : isP2 ? 1800.0 : isP3 ? 3500.0 : isP4 ? 1500.0 : stepPts
+float effTpOver = isP1 ? 15.0 : isP2 ? 10.0 : isP3 ? 10.0 : isP4 ? 2.0 : tpOverPct
+float effSlPct = isP1 ? 30.0 : isP2 ? 80.0 : isP3 ? 50.0 : isP4 ? 0.0 : slStepPct
+float effDdTrig = isP1 ? 65.0 : isP2 ? 20.0 : isP3 ? 1.0 : isP4 ? 65.0 : ddTrigPct
+int effSkip = isP1 ? 2 : isP2 ? 2 : isP3 ? 0 : isP4 ? 2 : skipAfterSl
+bool effRearm = anyP ? false : rearmOnVirtSl
+int effDir = isP1 ? -1 : anyP ? 1 : (startDir == "Short" ? -1 : 1)
+float effRisk = (isP1 or isP2) ? 5.0 : anyP ? 0.0 : riskPct
+float effMaxLev = (isP1 or isP2) ? 3.0 : anyP ? 1.0 : maxLev
 
 var int mode = 1
 var float refExt = na
@@ -81,7 +89,7 @@ checkSeg(float a, float b, int d, float slPx, float tpPx) =>
     res
 
 if bar_index == 0
-    mode := startDir == "Short" ? -1 : 1
+    mode := effDir
     refExt := mode == 1 ? high : low
 
 // 1. Handle real trade close first
@@ -250,7 +258,10 @@ else if vSkip == 0
         float rDist = tpPx - entryPx
         float slDist = effSlPct > 0.0 ? effStep * (effSlPct / 100.0) : rDist
         float slPx = entryPx - slDist
-        if entryPx > 0.0 and slPx > 0.0 and rDist > 0.0 and slDist > 0.0 and entryPx < close
+        float slFrac = entryPx > 0.0 ? slDist / entryPx : 0.0
+        float lev = effRisk > 0.0 and slFrac > 0.0 ? math.min(effMaxLev, (effRisk / 100.0) / slFrac) : 1.0
+        float orderQty = strategy.equity > 0.0 ? (strategy.equity * lev) / close : na
+        if entryPx > 0.0 and slPx > 0.0 and rDist > 0.0 and slDist > 0.0 and entryPx < close and not na(orderQty) and orderQty > 0.0
             hasPendOrder := true
             pendDir := 1
             pendEntry := entryPx
@@ -259,7 +270,7 @@ else if vSkip == 0
             pendR := rDist
             pendSlDist := slDist
             strategy.cancel("Short")
-            strategy.entry("Long", strategy.long, limit=entryPx, comment="Buy Lmt")
+            strategy.entry("Long", strategy.long, qty=orderQty, limit=entryPx, comment="Buy Lmt")
             strategy.exit("ExitL", "Long", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
     else
         refExt := na(refExt) ? low : math.min(refExt, low)
@@ -270,7 +281,10 @@ else if vSkip == 0
         float rDist = entryPx - tpPx
         float slDist = effSlPct > 0.0 ? effStep * (effSlPct / 100.0) : rDist
         float slPx = entryPx + slDist
-        if tpPx > 0.0 and rDist > 0.0 and slDist > 0.0 and entryPx > close
+        float slFrac = entryPx > 0.0 ? slDist / entryPx : 0.0
+        float lev = effRisk > 0.0 and slFrac > 0.0 ? math.min(effMaxLev, (effRisk / 100.0) / slFrac) : 1.0
+        float orderQty = strategy.equity > 0.0 ? (strategy.equity * lev) / close : na
+        if tpPx > 0.0 and rDist > 0.0 and slDist > 0.0 and entryPx > close and not na(orderQty) and orderQty > 0.0
             hasPendOrder := true
             pendDir := -1
             pendEntry := entryPx
@@ -279,7 +293,7 @@ else if vSkip == 0
             pendR := rDist
             pendSlDist := slDist
             strategy.cancel("Long")
-            strategy.entry("Short", strategy.short, limit=entryPx, comment="Sell Lmt")
+            strategy.entry("Short", strategy.short, qty=orderQty, limit=entryPx, comment="Sell Lmt")
             strategy.exit("ExitS", "Short", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
 
 plot(showBase and not inPos and not vInPos ? refExt : na, "H/L база", color=mode == 1 ? #2962ff : #ab47bc, linewidth=1)
