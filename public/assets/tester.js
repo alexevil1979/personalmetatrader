@@ -9,6 +9,21 @@
   let csrf = '', tChart = null, tLast = null, tShown = 0, tPctMode = false, tTab = 'over', optRows = [], curInputsMeta = [];
 
   const PRESETS = {
+    ma_h1_pro: {
+      scriptName: 'MA Cross + Retest Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO H1 Баланс: WMA 50 · Оба · D1 EMA50 + EMA200 · SL 3 ATR (Риск 3% ≤3x)', maType: 'WMA', len: 50, confirmBars: 2, entryMode: 'Оба сигнала', retestMaxBars: 36, emaLen: 200, d1EmaLen: 50, reverseOnOpp: true, slAtr: 3.0, riskPct: 3.0, maxLev: 3.0, winMult: 1.25 },
+    },
+    ma_h1_w24: {
+      scriptName: 'MA Cross + Retest Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO H1 WMA 24: c=3 · Пробой · D1 EMA50 + EMA200 · SL 3 ATR (Риск 3% ≤3x)', maType: 'WMA', len: 24, confirmBars: 3, entryMode: 'Пробой MA', emaLen: 200, d1EmaLen: 50, reverseOnOpp: true, slAtr: 3.0, riskPct: 3.0, maxLev: 3.0, winMult: 1.25 },
+    },
+    ma_h4_pro: {
+      scriptName: 'MA Cross + Retest Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '240', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO H4 Универсал: WMA 24 c=3 · Оба · EMA200 · SL 3 ATR (Риск 3% ≤3x)', maType: 'WMA', len: 24, confirmBars: 3, entryMode: 'Оба сигнала', retestMaxBars: 24, emaLen: 200, d1EmaLen: 0, reverseOnOpp: true, slAtr: 3.0, riskPct: 3.0, maxLev: 3.0, winMult: 1.25 },
+    },
     pctf_h1: {
       scriptName: 'Price Channel + Trend Flip — Strategy',
       cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',

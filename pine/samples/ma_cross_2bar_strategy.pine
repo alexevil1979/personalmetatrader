@@ -1,37 +1,114 @@
 //@version=5
 strategy("MA Cross + Retest Strategy", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
-maType = input.string("SMA", "Тип MA", options=["SMA", "EMA", "WMA", "RMA"], group="Линия MA")
-len = input.int(200, "Период MA", minval=1, maxval=500, group="Линия MA")
+
+// ==========================================
+// ПРЕСЕТЫ (УЛУЧШЕНИЯ ДЛЯ H1 И H4)
+// ==========================================
+preset = input.string("PRO H1 Баланс: WMA 50 · Оба · D1 EMA50 + EMA200 · SL 3 ATR (Риск 3% ≤3x)", "Готовый пресет", options=["Ручной (параметры ниже)", "PRO H1 Баланс: WMA 50 · Оба · D1 EMA50 + EMA200 · SL 3 ATR (Риск 3% ≤3x)", "PRO H1 WMA 24: c=3 · Пробой · D1 EMA50 + EMA200 · SL 3 ATR (Риск 3% ≤3x)", "PRO H1 1x Без плеча: WMA 50 · Оба · D1 EMA50 + EMA200 · SL 3 ATR", "PRO H4 Универсал: WMA 24 c=3 · Оба · EMA200 · SL 3 ATR (Риск 3% ≤3x)", "PRO H4 Ретест: WMA 24 c=1 · Ретест · EMA200 · SL 3 ATR (1x)", "Базовый (WMA 24 · Пробой · без фильтров, 1x)"], group="Пресет")
+
+// ==========================================
+// РУЧНЫЕ НАСТРОЙКИ
+// ==========================================
+maType = input.string("WMA", "Тип MA", options=["WMA", "EMA", "SMA", "RMA"], group="Линия MA")
+len = input.int(50, "Период MA", minval=1, maxval=500, group="Линия MA")
 maSrc = input.string("close", "Источник цены", options=["close", "open", "high", "low", "hl2", "hlc3", "ohlc4"], group="Линия MA")
 
-confirmBars = input.int(3, "Свечей подтверждения", minval=1, maxval=10, group="Пробой MA (1-я стрелка)")
+confirmBars = input.int(2, "Свечей подтверждения", minval=1, maxval=10, group="Пробой MA (1-я стрелка)")
 onlyDirCandles = input.bool(true, "Только свечи в сторону пробоя", group="Пробой MA (1-я стрелка)")
-requireConsecutive = input.bool(true, "Свечи строго подряд", group="Пробой MA (1-я стрелка)")
+requireConsecutive = input.bool(false, "Свечи строго подряд (сброс на встречной)", group="Пробой MA (1-я стрелка)")
 
-retestMinAway = input.int(3, "Свечей отрыва от MA", minval=0, maxval=50, group="Ретест MA (2-я стрелка)")
-retestMaxMin = input.int(30, "Окно возврата к MA (мин)", minval=5, maxval=1440, group="Ретест MA (2-я стрелка)")
+retestMinAway = input.int(2, "Свечей отрыва от MA", minval=0, maxval=50, group="Ретест MA (2-я стрелка)")
+retestMaxBars = input.int(36, "Окно возврата к MA (свечей)", minval=2, maxval=200, group="Ретест MA (2-я стрелка)")
 retestSameSide = input.bool(true, "Ретест: закрытие со своей стороны MA", group="Ретест MA (2-я стрелка)")
 
-entryMode = input.string("Ретест MA", "Сигнал входа", options=["Ретест MA", "Пробой MA", "Оба сигнала"], group="Вход и выход")
-slPct = input.float(2.5, "Stop-Loss (%)", minval=0.0, maxval=50.0, step=0.1, group="Вход и выход")
-tpPct = input.float(0.0, "Take-Profit (%, 0 = выкл)", minval=0.0, maxval=100.0, step=0.1, group="Вход и выход")
-reverseOnOpp = input.bool(true, "Переворот по обратному сигналу", group="Вход и выход")
+entryMode = input.string("Оба сигнала", "Сигнал входа", options=["Оба сигнала", "Пробой MA", "Ретест MA"], group="Фильтры тренда и времени")
+emaLen = input.int(200, "EMA фильтр на графике (0 = выкл)", minval=0, maxval=1000, step=10, group="Фильтры тренда и времени")
+d1EmaLen = input.int(50, "D1 EMA макро-фильтр (0 = выкл)", minval=0, maxval=300, step=5, group="Фильтры тренда и времени")
+exclBadHours = input.bool(false, "Исключать шумные часы UTC (00, 11, 16, 17, 19)", group="Фильтры тренда и времени")
+exclWeekends = input.bool(false, "Исключать выходные (Сб–Вс UTC)", group="Фильтры тренда и времени")
+cooldownBars = input.int(2, "Пауза после закрытия (баров)", minval=0, maxval=48, group="Фильтры тренда и времени")
 
-srcVal = maSrc == "open" ? open : maSrc == "high" ? high : maSrc == "low" ? low : maSrc == "hl2" ? hl2 : maSrc == "hlc3" ? hlc3 : maSrc == "ohlc4" ? ohlc4 : close
-w = ta.wma(srcVal, len)
-e = ta.ema(srcVal, len)
-s = ta.sma(srcVal, len)
-r = ta.rma(srcVal, len)
-ma = maType == "EMA" ? e : maType == "WMA" ? w : maType == "RMA" ? r : s
-plot(ma, "MA", color=color.blue, linewidth=2)
+reverseOnOpp = input.bool(true, "Переворот по обратному сигналу (по тренду)", group="Выход: ATR SL / TP / Трейлинг")
+atrLen = input.int(14, "Период ATR", minval=2, maxval=100, group="Выход: ATR SL / TP / Трейлинг")
+slAtr = input.float(3.0, "Стоп-лосс (× ATR, 0 = выкл)", minval=0.0, maxval=20.0, step=0.5, group="Выход: ATR SL / TP / Трейлинг")
+tpAtr = input.float(0.0, "Тейк-профит (× ATR, 0 = без потолка)", minval=0.0, maxval=50.0, step=0.5, group="Выход: ATR SL / TP / Трейлинг")
+trailActAtr = input.float(0.0, "Трейлинг: активация (+ATR, 0 = выкл)", minval=0.0, maxval=30.0, step=0.5, group="Выход: ATR SL / TP / Трейлинг")
+trailAtr = input.float(3.5, "Трейлинг: отступ (× ATR)", minval=0.5, maxval=20.0, step=0.5, group="Выход: ATR SL / TP / Трейлинг")
 
+riskPct = input.float(3.0, "Риск на сделку (% депозита, 0 = 1x)", minval=0.0, maxval=25.0, step=0.5, group="Управление капиталом")
+maxLev = input.float(3.0, "Макс. плечо (при риске > 0)", minval=1.0, maxval=20.0, step=0.5, group="Управление капиталом")
+winMult = input.float(1.25, "Анти-Мартингейл: множитель после +", minval=1.0, maxval=3.0, step=0.05, group="Управление капиталом")
+winMaxSteps = input.int(2, "Анти-Мартингейл: макс. шагов", minval=1, maxval=5, group="Управление капиталом")
+
+showLevels = input.bool(true, "Показывать SL / Трейлинг и TP", group="Визуализация")
+showEma = input.bool(true, "Показывать EMA200 и D1 EMA", group="Визуализация")
+showSignals = input.bool(true, "Показывать стрелки пробоя и ретеста", group="Визуализация")
+
+bool isH1Bal  = preset == "PRO H1 Баланс: WMA 50 · Оба · D1 EMA50 + EMA200 · SL 3 ATR (Риск 3% ≤3x)"
+bool isH1W24  = preset == "PRO H1 WMA 24: c=3 · Пробой · D1 EMA50 + EMA200 · SL 3 ATR (Риск 3% ≤3x)"
+bool isH11x   = preset == "PRO H1 1x Без плеча: WMA 50 · Оба · D1 EMA50 + EMA200 · SL 3 ATR"
+bool isH4Uni  = preset == "PRO H4 Универсал: WMA 24 c=3 · Оба · EMA200 · SL 3 ATR (Риск 3% ≤3x)"
+bool isH4Ret  = preset == "PRO H4 Ретест: WMA 24 c=1 · Ретест · EMA200 · SL 3 ATR (1x)"
+bool isRaw    = preset == "Базовый (WMA 24 · Пробой · без фильтров, 1x)"
+bool anyP     = isH1Bal or isH1W24 or isH11x or isH4Uni or isH4Ret or isRaw
+
+string effMaType   = anyP ? "WMA" : maType
+int effLen         = (isH1Bal or isH11x) ? 50 : anyP ? 24 : len
+string effSrc      = anyP ? "close" : maSrc
+int effConfirm     = (isH1W24 or isH4Uni) ? 3 : isH4Ret ? 1 : anyP ? 2 : confirmBars
+bool effOnlyDir    = anyP ? true : onlyDirCandles
+bool effReqConsec  = anyP ? false : requireConsecutive
+int effAway        = anyP ? 2 : retestMinAway
+int effRetMaxBars  = (isH1Bal or isH11x) ? 36 : anyP ? 24 : retestMaxBars
+bool effSameSide   = anyP ? true : retestSameSide
+string effEntry    = (isH1Bal or isH11x or isH4Uni) ? "Оба сигнала" : (isH1W24 or isRaw) ? "Пробой MA" : isH4Ret ? "Ретест MA" : entryMode
+int effEmaLen      = isRaw ? 0 : anyP ? 200 : emaLen
+int effD1EmaLen    = (isH1Bal or isH1W24 or isH11x) ? 50 : anyP ? 0 : d1EmaLen
+bool effNoBadH     = anyP ? false : exclBadHours
+bool effNoWknd     = anyP ? false : exclWeekends
+int effCooldown    = isRaw ? 0 : anyP ? 2 : cooldownBars
+bool effRevOpp     = anyP ? true : reverseOnOpp
+int effAtrLen      = anyP ? 14 : atrLen
+float effSlAtr     = isRaw ? 0.0 : anyP ? 3.0 : slAtr
+float effTpAtr     = anyP ? 0.0 : tpAtr
+float effTrailAct  = anyP ? 0.0 : trailActAtr
+float effTrailAtr  = anyP ? 3.5 : trailAtr
+float effRisk      = (isH1Bal or isH1W24 or isH4Uni) ? 3.0 : anyP ? 0.0 : riskPct
+float effMaxLev    = (isH1Bal or isH1W24 or isH4Uni) ? 3.0 : anyP ? 1.0 : maxLev
+float effWinMult   = (isH1Bal or isH1W24 or isH4Uni) ? 1.25 : anyP ? 1.0 : winMult
+int effWinMax      = anyP ? 2 : winMaxSteps
+
+// ==========================================
+// ЛИНИЯ MA, ATR, EMA200 И D1 EMA
+// ==========================================
+srcVal = effSrc == "open" ? open : effSrc == "high" ? high : effSrc == "low" ? low : effSrc == "hl2" ? hl2 : effSrc == "hlc3" ? hlc3 : effSrc == "ohlc4" ? ohlc4 : close
+w = ta.wma(srcVal, effLen)
+e = ta.ema(srcVal, effLen)
+s = ta.sma(srcVal, effLen)
+r = ta.rma(srcVal, effLen)
+ma = effMaType == "EMA" ? e : effMaType == "SMA" ? s : effMaType == "RMA" ? r : w
+
+float atrVal = ta.atr(effAtrLen)
+float emaVal = effEmaLen > 0 ? ta.ema(close, effEmaLen) : na
+
+[d1Close, d1Time] = request.security(syminfo.tickerid, "D", [close, time], lookahead=barmerge.lookahead_off)
+var float d1Ema = na
+var int prevD1Time = na
+if not na(d1Close) and (na(prevD1Time) or d1Time != prevD1Time)
+    prevD1Time := d1Time
+    float kd = 2.0 / (math.max(1, effD1EmaLen) + 1.0)
+    d1Ema := na(d1Ema) ? d1Close : (d1Ema + kd * (d1Close - d1Ema))
+
+// ==========================================
+// ГЕНЕРАЦИЯ СИГНАЛОВ (ПРОБОЙ MA + РЕТЕСТ MA)
+// ==========================================
 var int side = 0
 var bool armedDown = false
 var bool armedUp = false
 var int dnCount = 0
 var int upCount = 0
 var int waitRetest = 0
-var int firstSigTime = 0
+var int firstSigBar = 0
 var int awayBars = 0
 
 int brkSig = 0
@@ -39,12 +116,12 @@ int retSig = 0
 
 if not na(ma)
     if waitRetest != 0
-        if time - firstSigTime > retestMaxMin * 60000
+        if bar_index - firstSigBar > effRetMaxBars
             waitRetest := 0
             awayBars := 0
         else
             if high >= ma and low <= ma
-                if awayBars >= retestMinAway and (not retestSameSide or (waitRetest == -1 and close <= ma) or (waitRetest == 1 and close >= ma))
+                if awayBars >= effAway and (not effSameSide or (waitRetest == -1 and close <= ma) or (waitRetest == 1 and close >= ma))
                     retSig := waitRetest
                     waitRetest := 0
                     awayBars := 0
@@ -64,17 +141,17 @@ if not na(ma)
             armedDown := true
             dnCount := 0
         if armedDown
-            if not onlyDirCandles or close < open
+            if not effOnlyDir or close < open
                 dnCount := dnCount + 1
-            else if requireConsecutive
+            else if effReqConsec
                 dnCount := 0
-            if dnCount >= confirmBars
+            if dnCount >= effConfirm
                 brkSig := -1
                 side := -1
                 armedDown := false
                 dnCount := 0
                 waitRetest := -1
-                firstSigTime := time
+                firstSigBar := bar_index
                 awayBars := 0
     else if close > ma
         if side == 0
@@ -85,30 +162,132 @@ if not na(ma)
             armedUp := true
             upCount := 0
         if armedUp
-            if not onlyDirCandles or close > open
+            if not effOnlyDir or close > open
                 upCount := upCount + 1
-            else if requireConsecutive
+            else if effReqConsec
                 upCount := 0
-            if upCount >= confirmBars
+            if upCount >= effConfirm
                 brkSig := 1
                 side := 1
                 armedUp := false
                 upCount := 0
                 waitRetest := 1
-                firstSigTime := time
+                firstSigBar := bar_index
                 awayBars := 0
 
-sig = entryMode == "Пробой MA" ? brkSig : entryMode == "Ретест MA" ? retSig : (retSig != 0 ? retSig : brkSig)
-slTicks = slPct > 0 ? math.round((close * slPct / 100) / syminfo.mintick) : na
-tpTicks = tpPct > 0 ? math.round((close * tpPct / 100) / syminfo.mintick) : na
-canLong = sig == 1 and (reverseOnOpp or strategy.position_size == 0)
-canShort = sig == -1 and (reverseOnOpp or strategy.position_size == 0)
+// ==========================================
+// УПРАВЛЕНИЕ ПОЗИЦИЕЙ И ВЫХОДАМИ (ATR SL/TP + ТРЕЙЛИНГ)
+// ==========================================
+var int prevClosed = 0
+var int winStreak = 0
+var int lastExitBar = -9999
+var bool inPos = false
+var float curEntry = na
+var float curAtr = na
+var float pendAtr = na
+var float curSl = na
+var float curTp = na
+var bool trActive = false
+var float trBest = na
 
-if canLong
-    strategy.entry("Long", strategy.long)
-    if slPct > 0 or tpPct > 0
-        strategy.exit("ExitL", "Long", loss=slTicks, profit=tpTicks, comment_loss="SL", comment_profit="TP")
-if canShort
-    strategy.entry("Short", strategy.short)
-    if slPct > 0 or tpPct > 0
-        strategy.exit("ExitS", "Short", loss=slTicks, profit=tpTicks, comment_loss="SL", comment_profit="TP")
+if strategy.closedtrades > prevClosed
+    float lastProfit = strategy.closedtrades.profit(strategy.closedtrades - 1)
+    winStreak := lastProfit >= 0.0 ? winStreak + 1 : 0
+    lastExitBar := bar_index
+    inPos := false
+    curEntry := na
+    curAtr := na
+    curSl := na
+    curTp := na
+    trActive := false
+    trBest := na
+    prevClosed := strategy.closedtrades
+
+if strategy.position_size != 0
+    if not inPos
+        inPos := true
+        curEntry := strategy.opentrades.entry_price(0)
+        curAtr := na(pendAtr) ? atrVal : pendAtr
+        curSl := effSlAtr > 0.0 and not na(curAtr) ? (strategy.position_size > 0 ? curEntry - effSlAtr * curAtr : curEntry + effSlAtr * curAtr) : na
+        curTp := effTpAtr > 0.0 and not na(curAtr) ? (strategy.position_size > 0 ? curEntry + effTpAtr * curAtr : curEntry - effTpAtr * curAtr) : na
+        trActive := false
+        trBest := curEntry
+
+    if effTrailAtr > 0.0 and effTrailAct > 0.0 and not na(curAtr)
+        if strategy.position_size > 0
+            if not trActive and high >= curEntry + effTrailAct * curAtr
+                trActive := true
+                trBest := math.max(curEntry + effTrailAct * curAtr, high)
+            if trActive
+                trBest := math.max(trBest, high)
+                float tsPx = trBest - effTrailAtr * curAtr
+                curSl := na(curSl) ? tsPx : math.max(curSl, tsPx)
+        else
+            if not trActive and low <= curEntry - effTrailAct * curAtr
+                trActive := true
+                trBest := math.min(curEntry - effTrailAct * curAtr, low)
+            if trActive
+                trBest := math.min(trBest, low)
+                float tsPx = trBest + effTrailAtr * curAtr
+                curSl := na(curSl) ? tsPx : math.min(curSl, tsPx)
+
+    if not na(curSl) or not na(curTp)
+        if strategy.position_size > 0
+            strategy.exit("ExitL", "Long", stop=curSl, limit=curTp, comment_loss=trActive ? "Trail" : "SL", comment_profit="TP")
+        else
+            strategy.exit("ExitS", "Short", stop=curSl, limit=curTp, comment_loss=trActive ? "Trail" : "SL", comment_profit="TP")
+else
+    inPos := false
+
+// ==========================================
+// ФИЛЬТРЫ МАКРО-ТРЕНДА, ВРЕМЕНИ И ВХОД/ПЕРЕВОРОТ
+// ==========================================
+int sig = effEntry == "Пробой MA" ? brkSig : effEntry == "Ретест MA" ? retSig : (retSig != 0 ? retSig : brkSig)
+
+int hrUtc = hour(time, "UTC")
+int dowUtc = dayofweek(time, "UTC")
+bool isBadHr = hrUtc == 0 or hrUtc == 11 or hrUtc == 16 or hrUtc == 17 or hrUtc == 19
+bool isWknd = dowUtc == dayofweek.saturday or dowUtc == dayofweek.sunday
+bool timeOk = (not effNoBadH or not isBadHr) and (not effNoWknd or not isWknd)
+
+bool emaOk = effEmaLen == 0 or na(emaVal) or (sig > 0 ? close > emaVal : close < emaVal)
+bool d1Ok = effD1EmaLen == 0 or na(d1Ema) or na(d1Close) or (sig > 0 ? d1Close > d1Ema : d1Close < d1Ema)
+bool sigOk = sig != 0 and timeOk and emaOk and d1Ok
+
+bool canReverse = effRevOpp and ((sig > 0 and strategy.position_size < 0) or (sig < 0 and strategy.position_size > 0))
+bool canFlat = strategy.position_size == 0 and (bar_index - lastExitBar >= effCooldown)
+
+if sigOk and (canFlat or canReverse) and not na(atrVal) and atrVal > 0.0
+    float slDist = effSlAtr > 0.0 ? effSlAtr * atrVal : 0.0
+    float slFrac = close > 0.0 and slDist > 0.0 ? slDist / close : 0.0
+    float rm = effWinMult > 1.0 and winStreak > 0 ? math.pow(effWinMult, math.min(winStreak, effWinMax)) : 1.0
+    float lev = effRisk > 0.0 and slFrac > 0.0 ? math.min(effMaxLev, (effRisk * rm / 100.0) / slFrac) : 1.0
+    float orderQty = strategy.equity > 0.0 ? (strategy.equity * lev) / close : na
+    if not na(orderQty) and orderQty > 0.0
+        pendAtr := atrVal
+        string tag = retSig != 0 and retSig == sig ? "Ret" : "Brk"
+        if sig > 0
+            strategy.entry("Long", strategy.long, qty=orderQty, comment=tag + " ▲")
+            float initSl = effSlAtr > 0.0 ? close - effSlAtr * atrVal : na
+            float initTp = effTpAtr > 0.0 ? close + effTpAtr * atrVal : na
+            if not na(initSl) or not na(initTp)
+                strategy.exit("ExitL", "Long", stop=initSl, limit=initTp, comment_loss="SL", comment_profit="TP")
+        else
+            strategy.entry("Short", strategy.short, qty=orderQty, comment=tag + " ▼")
+            float initSl = effSlAtr > 0.0 ? close + effSlAtr * atrVal : na
+            float initTp = effTpAtr > 0.0 ? close - effTpAtr * atrVal : na
+            if not na(initSl) or not na(initTp)
+                strategy.exit("ExitS", "Short", stop=initSl, limit=initTp, comment_loss="SL", comment_profit="TP")
+
+// ==========================================
+// ВИЗУАЛИЗАЦИЯ НА ГРАФИКЕ
+// ==========================================
+plot(ma, "Сигнальная MA", color=#2962ff, linewidth=2)
+plot(showEma and effEmaLen > 0 ? emaVal : na, "EMA тренда", color=#ff9800, linewidth=1)
+plot(showEma and effD1EmaLen > 0 ? d1Ema : na, "D1 EMA макро", color=#ab47bc, linewidth=1)
+plot(showLevels and inPos ? curSl : na, "Стоп / Трейлинг SL", color=trActive ? #26a69a : #ef5350, linewidth=2)
+plot(showLevels and inPos ? curTp : na, "Тейк TP", color=#26a69a, linewidth=2)
+plotshape(showSignals and brkSig == 1, "Пробой ▲", shape.triangleup, location.belowbar, #4caf50)
+plotshape(showSignals and brkSig == -1, "Пробой ▼", shape.triangledown, location.abovebar, #f23645)
+plotshape(showSignals and retSig == 1, "Ретест ▲", shape.arrowup, location.belowbar, #089981)
+plotshape(showSignals and retSig == -1, "Ретест ▼", shape.arrowdown, location.abovebar, #e91e63)
