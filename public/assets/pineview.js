@@ -60,6 +60,7 @@
           continue;
         }
         this.drawHlines(ctx, res, W);
+        this.drawBrokenPlots(ctx, res, W, H);
         this.drawBoxes(ctx, res, W, H);
         this.drawLines(ctx, res, W, H);
         this.drawLabels(ctx, res, W);
@@ -133,6 +134,80 @@
     }
     drawHlines(ctx, res, W) {
       for (const h of res.hlines || []) { const y = this.Y(h.price); if (y === null) continue; ctx.strokeStyle = h.color; ctx.setLineDash(DASH[h.style] || DASH.dashed); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke(); }
+      ctx.setLineDash([]);
+    }
+    drawBrokenPlots(ctx, res, W, H) {
+      const [s, e] = this.visRange(res);
+      if (e < s) return;
+      const usedTagY = [];
+      for (const pl of res.plots || []) {
+        if (!pl._canvasBroken || !Array.isArray(pl.values) || !pl.values.length) continue;
+        const off = pl.offset || 0;
+        const lw = Math.max(1, pl.width || 1);
+        const title = String(pl.title || '');
+        const isDashed = /Лимитка|вирт\.|Пропуск/i.test(title);
+        const dash = DASH[pl.style] || (isDashed ? [5, 3] : []);
+        ctx.lineWidth = lw;
+        ctx.setLineDash(dash);
+        let pts = [], curCol = null;
+        const flush = () => {
+          if (!pts.length || !curCol) { pts = []; return; }
+          ctx.strokeStyle = curCol;
+          ctx.beginPath();
+          if (pts.length === 1) {
+            ctx.moveTo(pts[0].x - 4, pts[0].y);
+            ctx.lineTo(pts[0].x + 4, pts[0].y);
+          } else {
+            ctx.moveTo(pts[0].x, pts[0].y);
+            for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k].x, pts[k].y);
+          }
+          ctx.stroke();
+          pts = [];
+        };
+        for (let i = s; i <= e; i++) {
+          const srcIdx = i - off;
+          const v = srcIdx >= 0 && srcIdx < pl.values.length ? pl.values[srcIdx] : null;
+          if (v === null || v === undefined) { flush(); curCol = null; continue; }
+          const x = this.X(res, i), y = this.Y(v);
+          if (x === null || y === null) { flush(); continue; }
+          const col = (pl.colors && pl.colors[srcIdx]) || pl.color || '#2962ff';
+          if (curCol && col !== curCol) flush();
+          curCol = col;
+          pts.push({ x, y });
+        }
+        flush();
+        ctx.setLineDash([]);
+        const lastIdx = pl.values.length - 1;
+        const lastV = pl.values[lastIdx];
+        if (lastV !== null && lastV !== undefined) {
+          const ly = this.Y(lastV);
+          if (ly !== null && ly >= 10 && ly <= H - 10) {
+            let ty = ly;
+            for (let attempt = 0; attempt < 6; attempt++) {
+              if (!usedTagY.some((u) => Math.abs(u - ty) < 15)) break;
+              ty += attempt % 2 === 0 ? -15 : 15;
+            }
+            ty = Math.max(10, Math.min(H - 10, ty));
+            usedTagY.push(ty);
+            const tagCol = (pl.colors && pl.colors[lastIdx]) || pl.color || '#2962ff';
+            const shortT = title.replace(/^Активный\s+/i, '').replace(/^Стоп\s+/i, '').replace(/^Лимитка\s+входа/i, 'Лимитка').replace(/^H\/L\s+база/i, 'База');
+            const pxStr = Math.abs(lastV) >= 100 ? lastV.toFixed(1) : lastV.toPrecision(5);
+            const txt = shortT ? `${shortT} ${pxStr}` : pxStr;
+            ctx.font = 'bold 10px "Segoe UI",Arial,sans-serif';
+            const tw = ctx.measureText(txt).width;
+            const bw = tw + 10, bh = 15, bx = W - bw - 4, by = ty - bh / 2;
+            ctx.fillStyle = tagCol;
+            ctx.beginPath();
+            if (ctx.roundRect) ctx.roundRect(bx, by, bw, bh, 3);
+            else ctx.rect(bx, by, bw, bh);
+            ctx.fill();
+            ctx.fillStyle = '#ffffff';
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(txt, W - 9, ty + 0.5);
+          }
+        }
+      }
       ctx.setLineDash([]);
     }
     drawLines(ctx, res, W, H) {

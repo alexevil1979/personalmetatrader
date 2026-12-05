@@ -11,7 +11,10 @@ startDir = input.string("Long", "Стартовое направление", opt
 skipAfterSl = input.int(2, "Пропускать сделок после SL (0 = выкл)", minval=0, maxval=5, group="Пропуск после SL")
 rearmOnVirtSl = input.bool(false, "Продлевать пропуск, если пропущенная тоже в SL", group="Пропуск после SL")
 
-showLevels = input.bool(true, "Показывать уровни H/L, Limit, TP, SL", group="Визуализация")
+showLevels = input.bool(true, "Показывать TP и SL открытой сделки", group="Визуализация")
+showPending = input.bool(true, "Показывать лимитку входа", group="Визуализация")
+showBase = input.bool(false, "Показывать базу H/L", group="Визуализация")
+showVirtual = input.bool(false, "Показывать пропущенные (виртуальные) сделки", group="Визуализация")
 
 bool isP1 = preset == "Топ-1: 1500 / 2.0% / 65% (Пропуск 2)"
 bool isP2 = preset == "Топ-2: 1800 / 2.0% / 65% (Без пропуска)"
@@ -202,6 +205,7 @@ if strategy.position_size == 0 and vSkip > 0
                 vPendR := vr
 
 // 3. Manage real open position or place real limit order when vSkip == 0
+bool hasPendOrder = false
 if strategy.position_size != 0
     if not inPos
         inPos := true
@@ -232,6 +236,7 @@ else if vSkip == 0
         float rDist = tpPx - entryPx
         float slPx = entryPx - rDist
         if entryPx > 0.0 and slPx > 0.0 and rDist > 0.0 and entryPx < close
+            hasPendOrder := true
             pendDir := 1
             pendEntry := entryPx
             pendSl := slPx
@@ -249,6 +254,7 @@ else if vSkip == 0
         float rDist = entryPx - tpPx
         float slPx = entryPx + rDist
         if tpPx > 0.0 and rDist > 0.0 and entryPx > close
+            hasPendOrder := true
             pendDir := -1
             pendEntry := entryPx
             pendSl := slPx
@@ -258,9 +264,9 @@ else if vSkip == 0
             strategy.entry("Short", strategy.short, limit=entryPx, comment="Sell Lmt")
             strategy.exit("ExitS", "Short", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
 
-plot(showLevels and not inPos and not vInPos ? refExt : na, "H/L база", color=mode == 1 ? color.blue : color.orange, linewidth=1)
-plot(showLevels and not inPos and vSkip == 0 ? pendEntry : na, "Лимитка входа", color=color.yellow, linewidth=1)
-plot(showLevels and inPos ? curTp : na, "Активный TP", color=color.green, linewidth=2)
-plot(showLevels and inPos ? curSl : na, "Стоп SL", color=color.red, linewidth=2)
-plot(showLevels and vInPos ? vTp : na, "Пропуск (вирт. TP)", color=color.gray, linewidth=1)
-plot(showLevels and vInPos ? vSl : na, "Пропуск (вирт. SL)", color=color.gray, linewidth=1)
+plot(showBase and not inPos and not vInPos ? refExt : na, "H/L база", color=mode == 1 ? #2962ff : #ab47bc, linewidth=1)
+plot(showPending and not inPos and vSkip == 0 and hasPendOrder ? pendEntry : na, "Лимитка входа", color=#ff9800, linewidth=1)
+plot(showLevels and inPos ? curTp : na, "Активный TP", color=#26a69a, linewidth=2)
+plot(showLevels and inPos ? curSl : na, "Стоп SL", color=#ef5350, linewidth=2)
+plot(showVirtual and vInPos ? vTp : na, "Пропуск (вирт. TP)", color=#78909c, linewidth=1)
+plot(showVirtual and vInPos ? vSl : na, "Пропуск (вирт. SL)", color=#78909c, linewidth=1)

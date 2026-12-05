@@ -1153,17 +1153,18 @@
       if (!this.stratHud) return;
       const cards = [];
       if (!this.indHidden) {
-        const fmtDt = (sec) => {
+        const fmtDt = (sec, withTime = false) => {
           if (!sec) return '';
           const d = new Date(sec * 1000);
           const pad = (x) => String(x).padStart(2, '0');
           const loc = state.tz === 'local';
-          return `${pad(loc ? d.getDate() : d.getUTCDate())}.${pad((loc ? d.getMonth() : d.getUTCMonth()) + 1)} ${pad(loc ? d.getHours() : d.getUTCHours())}:${pad(loc ? d.getMinutes() : d.getUTCMinutes())}`;
+          const dt = `${pad(loc ? d.getDate() : d.getUTCDate())}.${pad((loc ? d.getMonth() : d.getUTCMonth()) + 1)}`;
+          return withTime ? `${dt} ${pad(loc ? d.getHours() : d.getUTCHours())}:${pad(loc ? d.getMinutes() : d.getUTCMinutes())}` : dt;
         };
-        const fmtUsd = (v, sign = false) => {
+        const fmtUsd = (v, sign = false, dec = 2) => {
           const n = Number(v) || 0;
           const s = sign ? (n > 0 ? '+' : n < 0 ? '−' : '') : (n < 0 ? '−' : '');
-          return s + '$' + Math.abs(n).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+          return s + '$' + Math.abs(n).toLocaleString('ru-RU', { minimumFractionDigits: dec, maximumFractionDigits: dec });
         };
         const fmtPct = (v) => {
           const n = Number(v) || 0;
@@ -1176,34 +1177,68 @@
           const m = res.strategy.metrics, net = Number(m.netProfit) || 0, netPct = Number(m.netProfitPct) || 0;
           const cls = net >= 0 ? 'up' : 'dn';
           const pf = m.profitFactor === null || m.profitFactor === undefined ? (m.wins > 0 ? '∞' : '—') : Number(m.profitFactor).toFixed(2);
-          const pEntries = Object.entries(inst.params || {}).filter(([k]) => k !== 'showLevels');
-          const inpMeta = new Map(((inst.meta && inst.meta.inputs) || []).map((q) => [q.name, q.title || q.name]));
-          const pText = pEntries.slice(0, 7).map(([k, v]) => {
-            const lbl = String(inpMeta.get(k) || k).split('(')[0].trim();
-            const val = typeof v === 'boolean' ? (v ? 'да' : 'нет') : v;
-            return `${lbl}: ${val}`;
-          }).join(' · ');
+          const inputsList = (res.info && Array.isArray(res.info.inputs) && res.info.inputs.length)
+            ? res.info.inputs
+            : ((inst.meta && Array.isArray(inst.meta.inputs) ? inst.meta.inputs : []));
+          const effVal = (q) => (inst.params && q.name in inst.params ? inst.params[q.name] : q.default);
+          const presetInp = inputsList.find((q) => q.name === 'preset');
+          const presetVal = presetInp ? String(effVal(presetInp) ?? '') : '';
+          const isNamedPreset = !!presetVal && !/^Ручной|^Manual/i.test(presetVal);
+          const presetChips = [];
+          if (isNamedPreset) {
+            presetChips.push(`<span class="sh-badge">${esc(presetVal)}</span>`);
+            const dirInp = inputsList.find((q) => q.name === 'startDir');
+            if (dirInp) presetChips.push(`<span class="sh-chip">Старт: ${esc(String(effVal(dirInp)))}</span>`);
+          } else if (inputsList.length) {
+            inputsList
+              .filter((q) => q.name !== 'preset' && !/^show/i.test(q.name))
+              .slice(0, 6)
+              .forEach((q) => {
+                const lbl = String(q.title || q.name).split('(')[0].trim();
+                const v = effVal(q);
+                const valStr = typeof v === 'boolean' ? (v ? 'да' : 'нет') : v;
+                presetChips.push(`<span class="sh-chip">${esc(lbl)}: ${esc(String(valStr))}</span>`);
+              });
+          } else {
+            Object.entries(inst.params || {})
+              .filter(([k]) => !/^show/i.test(k))
+              .slice(0, 5)
+              .forEach(([k, v]) => {
+                const valStr = typeof v === 'boolean' ? (v ? 'да' : 'нет') : v;
+                presetChips.push(`<span class="sh-chip">${esc(k)}: ${esc(String(valStr))}</span>`);
+              });
+          }
           const times = res.times || [];
-          const spanStr = times.length >= 2 ? `${fmtDt(times[0])} → ${fmtDt(times[times.length - 1])}` : '';
+          const spanSec = times.length >= 2 ? Math.max(0, times[times.length - 1] - times[0]) : 0;
+          const spanDays = spanSec > 0 ? (spanSec / 86400).toFixed(1) + ' дн.' : '';
+          const spanStr = times.length >= 2 ? `${fmtDt(times[0], spanSec < 172800)} → ${fmtDt(times[times.length - 1], spanSec < 172800)}` : '';
+          const barsCnt = (res.bars || times.length || 0).toLocaleString('ru-RU');
+          const cap = Number(m.initialCapital || 10000);
+          const capStr = fmtUsd(cap, false, cap % 1 === 0 ? 0 : 2);
           const col = this.stratHudCollapsed;
           const title = (res.info && res.info.title) || inst.name || 'Стратегия';
+          const openCls = (m.openProfit || 0) >= 0 ? 'up' : 'dn';
           cards.push(
             `<div class="sh-card${col ? ' col' : ''}">`
             + `<div class="sh-head"><span class="sh-title">${esc(title)}</span>`
             + (col ? `<span class="sh-sum ${cls}">${fmtPct(netPct)} · ${m.trades} сд.</span>` : '')
             + `<span class="sh-acts"><button type="button" data-sh-cfg="${esc(inst.uid)}" title="Параметры стратегии">⚙</button><button type="button" data-sh-col="${esc(inst.uid)}" title="${col ? 'Развернуть' : 'Свернуть'}">${col ? '▸' : '▾'}</button></span></div>`
             + (col ? '' : (
-              (pText ? `<div class="sh-params" title="${esc(pText)}">${esc(pText)}</div>` : '')
-              + `<div class="sh-grid">`
-              + `<div class="sh-item"><span>Итог</span><b class="${cls}">${fmtUsd(net, true)} (${fmtPct(netPct)})</b></div>`
-              + `<div class="sh-item"><span>Сделок</span><b>${m.trades} (${m.wins}/${m.losses})</b></div>`
-              + `<div class="sh-item"><span>WR</span><b>${Number(m.winRate || 0).toFixed(1)}%</b></div>`
-              + `<div class="sh-item"><span>PF</span><b>${pf}</b></div>`
-              + `<div class="sh-item"><span>DD</span><b class="dn">${Number(m.maxDrawdownPct || 0).toFixed(1)}%</b></div>`
-              + `<div class="sh-item"><span>Ком.</span><b>${fmtUsd(m.commissionPaid || 0)}</b></div>`
-              + (m.openTrades > 0 ? `<div class="sh-item"><span>Откр.</span><b class="${(m.openProfit || 0) >= 0 ? 'up' : 'dn'}">${fmtUsd(m.openProfit || 0, true)}</b></div>` : '')
+              (presetChips.length ? `<div class="sh-preset">${presetChips.join('')}</div>` : '')
+              + `<div class="sh-hero">`
+              + `<span class="sh-pnl ${cls}">${fmtUsd(net, true)}</span>`
+              + `<span class="sh-pct ${cls}">${fmtPct(netPct)}</span>`
+              + (m.openTrades > 0 ? `<span class="sh-open">Откр.: <b class="${openCls}">${fmtUsd(m.openProfit || 0, true)}</b></span>` : '')
               + `</div>`
-              + `<div class="sh-foot"><span>${res.bars || times.length} баров</span>${spanStr ? `<span>${spanStr}</span>` : ''}<span>депо ${fmtUsd(m.initialCapital || 10000)}</span></div>`
+              + `<div class="sh-stats">`
+              + `<div class="sh-cell"><span>Сделок</span><b>${m.trades} <small>(${m.wins}+/${m.losses}−)</small></b></div>`
+              + `<div class="sh-cell"><span>Win Rate</span><b>${Number(m.winRate || 0).toFixed(1)}%</b></div>`
+              + `<div class="sh-cell"><span>Profit Factor</span><b>${pf}</b></div>`
+              + `<div class="sh-cell"><span>Макс. DD</span><b class="dn">${Number(m.maxDrawdownPct || 0).toFixed(1)}%</b></div>`
+              + `<div class="sh-cell"><span>Комиссия</span><b>${fmtUsd(m.commissionPaid || 0)}</b></div>`
+              + `<div class="sh-cell"><span>Депозит</span><b>${capStr}</b></div>`
+              + `</div>`
+              + `<div class="sh-foot"><span>На графике: ${spanDays ? spanDays + ' · ' : ''}${spanStr}</span><span>${barsCnt} бар.</span></div>`
             ))
             + `</div>`
           );
@@ -1304,6 +1339,7 @@
         if (fresh) {
           st.res = r.ok ? r : st.res; st.err = r.ok ? null : r.error + (r.line ? ` (строка ${r.line})` : ''); st.logs = r.logs || [];
           st.key = key;
+          if (r.ok && r.info && Array.isArray(r.info.inputs)) inst.meta = { ...(inst.meta || {}), inputs: r.info.inputs };
           if (!r.ok) logConsole(inst.name, 'err', st.err, r.line);
           else if (!wasReplay) (r.logs || []).forEach((ln) => logConsole(inst.name, ln.includes('[ERROR]') ? 'err' : ln.includes('[WARN]') ? 'warn' : 'info', ln));
           if (this.main) {
@@ -1338,7 +1374,23 @@
       if (pine && !sep) this.pov.set(inst.uid, res);
       let firstSepS = null;
       res.plots.forEach((pl, k) => {
+        const rawPl = res.plots[k];
+        rawPl._canvasBroken = false;
+        const origStyle = pl.style;
+        const hasGaps = Array.isArray(pl.values) && (() => {
+          let seen = false;
+          for (let idx = 0; idx < pl.values.length; idx++) {
+            const v = pl.values[idx];
+            if (v !== null && v !== undefined) seen = true;
+            else if (seen) return true;
+          }
+          return false;
+        })();
         if (pine) { pl = { ...pl, draw: ({ histogram: 'hist', columns: 'hist', circles: 'arrow', cross: 'arrow' })[pl.style] || 'line', shift: pl.offset || 0, style: 0 }; }
+        if (pine && pl.draw === 'line' && (!sep || firstSepS) && (origStyle === 'linebr' || hasGaps)) {
+          rawPl._canvasBroken = true;
+          return;
+        }
         const base = { color: pl.color, lineWidth: Math.max(1, pl.width), priceLineVisible: false, lastValueVisible: !!sep, title: pine ? pl.title : '', lineStyle: [0, 2, 1, 3, 3][pl.style] ?? 0 };
         let s2;
         if (pl.draw === 'hist') s2 = this.chart.addSeries(LC.HistogramSeries, { color: pl.color, priceLineVisible: false, lastValueVisible: false }, pane);
@@ -2820,11 +2872,25 @@ if showLabels and ta.crossunder(close, ma)
       }
     }
   }
+  const PRESET_OVERRIDDEN = new Set(['stepPts', 'tpOverPct', 'ddTrigPct', 'skipAfterSl', 'rearmOnVirtSl']);
+  function syncIcPresetUi(body) {
+    if (!body) return;
+    const pEl = body.querySelector('[data-ic-mp="preset"]');
+    const muted = !!(pEl && pEl.value && !/^Ручной|^Manual/i.test(pEl.value));
+    body.querySelectorAll('[data-ic-mp]').forEach((el) => {
+      if (!PRESET_OVERRIDDEN.has(el.dataset.icMp)) return;
+      const row = el.closest('.ic-row');
+      if (!row) return;
+      row.classList.toggle('ic-muted', muted);
+      row.title = muted ? 'Управляется выбранным пресетом (переключите пресет на «Ручной», чтобы задать вручную)' : '';
+    });
+  }
   function previewIc(immediate) {
     if (!icTarget) return;
     const { pane: p, uid } = icTarget;
     const inst = p && p.cfg.indicators.find((x) => x.uid === uid);
     if (!inst) return;
+    syncIcPresetUi($('#icBody'));
     icTarget.dirty = true;
     clearTimeout(icTimer);
     const run = () => {
@@ -2865,6 +2931,7 @@ if showLabels and ta.crossunder(close, ma)
       ).join('') + `<label class="ic-row"><span>Толщина линии</span><input type="number" min="1" max="5" value="${(inst.style && inst.style.width) || 1}" data-ic-w></label>`;
     }
     $('#icBody').innerHTML = html;
+    syncIcPresetUi($('#icBody'));
   }
   async function openIndForUid(uid) {
     if (icTarget && !$('#indCfgDlg').classList.contains('hidden')) cancelIc();
