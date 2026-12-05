@@ -9,6 +9,31 @@
   let csrf = '', tChart = null, tLast = null, tShown = 0, tPctMode = false, tTab = 'over', optRows = [], curInputsMeta = [];
 
   const PRESETS = {
+    nwe_v2_bal: {
+      scriptName: 'Nadaraya-Watson Envelope v2 (PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Баланс PRO (H1): Пир.2× (+50%@2.5R/5R) + АнтиМарт ×1.5 (Риск 4% ≤5x)', hBw: 12.0, mult: 3.0, emaLen: 200, d1EmaLen: 50, slAtr: 3.5, riskPct: 4.0, maxLev: 3.5, winMult: 1.5, winMaxSteps: 2, skipAfterSl: 0, pyr1R: 2.5, pyr2R: 5.0, pyrPct: 50.0, pyrMaxLev: 5.0, pyrSlMode: 'В БУ 1-й ноги' },
+    },
+    nwe_v2_sniper: {
+      scriptName: 'Nadaraya-Watson Envelope v2 (PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Снайпер PRO (H1): Пир.+75%@3R + Пропуск 1 SL + АнтиМарт ×1.5 (Риск 4% ≤5.5x)', hBw: 12.0, mult: 3.0, emaLen: 200, d1EmaLen: 50, slAtr: 3.5, riskPct: 4.0, maxLev: 4.0, winMult: 1.5, winMaxSteps: 2, skipAfterSl: 1, pyr1R: 3.0, pyr2R: 0.0, pyrPct: 75.0, pyrMaxLev: 5.5, pyrSlMode: 'В БУ 1-й ноги' },
+    },
+    nwe_v2_turbo: {
+      scriptName: 'Nadaraya-Watson Envelope v2 (PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Турбо PRO (H1): Пир.2× (+75%@3R/6R) + Пропуск 1 SL + Анти ×1.5 (Риск 5% ≤6x)', hBw: 12.0, mult: 3.0, emaLen: 200, d1EmaLen: 50, slAtr: 3.5, riskPct: 5.0, maxLev: 4.0, winMult: 1.5, winMaxSteps: 2, skipAfterSl: 1, pyr1R: 3.0, pyr2R: 6.0, pyrPct: 75.0, pyrMaxLev: 6.0, pyrSlMode: 'В БУ 1-й ноги' },
+    },
+    nwe_v2_safe: {
+      scriptName: 'Nadaraya-Watson Envelope v2 (PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Сейф PRO (H1): Пир.+50%@3R + Пропуск 1 SL + Анти ×1.25 (Риск 3% ≤4.5x)', hBw: 12.0, mult: 3.0, emaLen: 200, d1EmaLen: 50, slAtr: 3.5, riskPct: 3.0, maxLev: 3.0, winMult: 1.25, winMaxSteps: 2, skipAfterSl: 1, pyr1R: 3.0, pyr2R: 0.0, pyrPct: 50.0, pyrMaxLev: 4.5, pyrSlMode: 'В БУ 1-й ноги' },
+    },
+    nwe_v2_alt: {
+      scriptName: 'Nadaraya-Watson Envelope v2 (PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Альт-Универсал PRO (H1): h=16 · D1 EMA50 · Пир.+75%@3R + Анти ×1.5 (Риск 4% ≤5.5x)', hBw: 16.0, mult: 3.0, emaLen: 0, d1EmaLen: 50, slAtr: 3.0, riskPct: 4.0, maxLev: 3.5, winMult: 1.5, winMaxSteps: 2, skipAfterSl: 0, pyr1R: 3.0, pyr2R: 0.0, pyrPct: 75.0, pyrMaxLev: 5.5, pyrSlMode: 'В БУ 1-й ноги' },
+    },
     nwe_h1_bal: {
       scriptName: 'Nadaraya-Watson Envelope — Strategy',
       cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
