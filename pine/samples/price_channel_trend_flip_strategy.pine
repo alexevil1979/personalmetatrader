@@ -1,0 +1,207 @@
+//@version=5
+strategy("Price Channel + Trend Flip — Strategy", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
+
+// ==========================================
+// ПАРАМЕТРЫ СТРАТЕГИИ
+// ==========================================
+signalSource = input.string("Trend Flip (↑ / ↓)", "Источник сигналов", options=["Trend Flip (↑ / ↓)", "Price Channel (BUY / SELL)", "Оба (Trend Flip + Price Channel)"], group="Сигналы")
+tradeDir = input.string("Обе стороны", "Направление торговли", options=["Обе стороны", "Только Long", "Только Short"], group="Сигналы")
+invertDir = input.bool(false, "Инвертировать сигналы (контртренд)", group="Сигналы")
+htfFilter = input.string("Выкл", "Фильтр старшего ТФ", options=["Выкл", "По H4 Trend Flip", "По D1 Trend Flip", "По H4 + D1"], group="Сигналы")
+length = input.int(20, "Price Channel: Length", minval=1, group="Сигналы")
+
+slPct = input.float(0.0, "Стоп-лосс (% от входа, 0 = выкл)", minval=0.0, maxval=50.0, step=0.5, group="Выход (опционально)")
+tpPct = input.float(0.0, "Тейк-профит (% от входа, 0 = выкл)", minval=0.0, maxval=100.0, step=0.5, group="Выход (опционально)")
+
+showArrows = input.bool(true, "Показывать стрелки Trend Flip", group="Визуализация")
+showFlipLines = input.bool(false, "Показывать линии уровней Trend Flip", group="Визуализация")
+showPcLines = input.bool(false, "Показывать линии Price Channel", group="Визуализация")
+
+// ==========================================
+// PRICE CHANNEL
+// ==========================================
+upper = ta.highest(high, length)
+lower = ta.lowest(low, length)
+bool pcLong = high == upper[1]
+bool pcShort = low == lower[1]
+
+// ==========================================
+// ДАННЫЕ H4 И D1 ДЛЯ ОПЦИОНАЛЬНОГО ФИЛЬТРА
+// ==========================================
+[h4Open, h4Close] = request.security(syminfo.tickerid, "240", [open, close], lookahead=barmerge.lookahead_off)
+[d1Open, d1Close] = request.security(syminfo.tickerid, "D", [open, close], lookahead=barmerge.lookahead_off)
+
+// ==========================================
+// TREND FLIP (ТЕКУЩИЙ ТФ)
+// ==========================================
+var string trend = na
+var float last_flip_close = na
+var float extreme_open = na
+var float extreme_close = na
+var float flipLevel = na
+var float lastUpLvl = na
+var float lastDnLvl = na
+
+bool flip = false
+if na(last_flip_close)
+    trend := close > open ? "up" : "down"
+    last_flip_close := close
+    extreme_open := open
+    extreme_close := close
+
+if trend == "up"
+    if close > open
+        if close > extreme_close
+            extreme_close := close
+            extreme_open := open
+    else
+        if close < extreme_open
+            flipLevel := extreme_open
+            flip := true
+            trend := "down"
+            extreme_close := close
+            extreme_open := open
+else
+    if close < open
+        if close < extreme_close
+            extreme_close := close
+            extreme_open := open
+    else
+        if close > extreme_open
+            flipLevel := extreme_open
+            flip := true
+            trend := "up"
+            extreme_close := close
+            extreme_open := open
+
+bool tfLong = false
+bool tfShort = false
+if flip
+    last_flip_close := close
+    if trend == "up"
+        tfLong := true
+        lastUpLvl := flipLevel
+    else
+        tfShort := true
+        lastDnLvl := flipLevel
+
+// ==========================================
+// TREND FLIP H4 И D1
+// ==========================================
+var string h4Trend = na
+var float h4LastFlipClose = na
+var float h4ExtremeOpen = na
+var float h4ExtremeClose = na
+
+if not na(h4Close) and not na(h4Open)
+    if na(h4LastFlipClose)
+        h4Trend := h4Close > h4Open ? "up" : "down"
+        h4LastFlipClose := h4Close
+        h4ExtremeOpen := h4Open
+        h4ExtremeClose := h4Close
+    if h4Trend == "up"
+        if h4Close > h4Open
+            if h4Close > h4ExtremeClose
+                h4ExtremeClose := h4Close
+                h4ExtremeOpen := h4Open
+        else
+            if h4Close < h4ExtremeOpen
+                h4Trend := "down"
+                h4LastFlipClose := h4Close
+                h4ExtremeClose := h4Close
+                h4ExtremeOpen := h4Open
+    else
+        if h4Close < h4Open
+            if h4Close < h4ExtremeClose
+                h4ExtremeClose := h4Close
+                h4ExtremeOpen := h4Open
+        else
+            if h4Close > h4ExtremeOpen
+                h4Trend := "up"
+                h4LastFlipClose := h4Close
+                h4ExtremeClose := h4Close
+                h4ExtremeOpen := h4Open
+
+var string d1Trend = na
+var float d1LastFlipClose = na
+var float d1ExtremeOpen = na
+var float d1ExtremeClose = na
+
+if not na(d1Close) and not na(d1Open)
+    if na(d1LastFlipClose)
+        d1Trend := d1Close > d1Open ? "up" : "down"
+        d1LastFlipClose := d1Close
+        d1ExtremeOpen := d1Open
+        d1ExtremeClose := d1Close
+    if d1Trend == "up"
+        if d1Close > d1Open
+            if d1Close > d1ExtremeClose
+                d1ExtremeClose := d1Close
+                d1ExtremeOpen := d1Open
+        else
+            if d1Close < d1ExtremeOpen
+                d1Trend := "down"
+                d1LastFlipClose := d1Close
+                d1ExtremeClose := d1Close
+                d1ExtremeOpen := d1Open
+    else
+        if d1Close < d1Open
+            if d1Close < d1ExtremeClose
+                d1ExtremeClose := d1Close
+                d1ExtremeOpen := d1Open
+        else
+            if d1Close > d1ExtremeOpen
+                d1Trend := "up"
+                d1LastFlipClose := d1Close
+                d1ExtremeClose := d1Close
+                d1ExtremeOpen := d1Open
+
+// ==========================================
+// КОМБИНИРОВАНИЕ СИГНАЛОВ И ФИЛЬТРОВ
+// ==========================================
+bool rawLong = signalSource == "Trend Flip (↑ / ↓)" ? tfLong : signalSource == "Price Channel (BUY / SELL)" ? pcLong : (tfLong or pcLong)
+bool rawShort = signalSource == "Trend Flip (↑ / ↓)" ? tfShort : signalSource == "Price Channel (BUY / SELL)" ? pcShort : (tfShort or pcShort)
+
+bool sigLong = invertDir ? rawShort : rawLong
+bool sigShort = invertDir ? rawLong : rawShort
+
+bool h4OkL = htfFilter == "Выкл" or htfFilter == "По D1 Trend Flip" or h4Trend == "up"
+bool h4OkS = htfFilter == "Выкл" or htfFilter == "По D1 Trend Flip" or h4Trend == "down"
+bool d1OkL = htfFilter == "Выкл" or htfFilter == "По H4 Trend Flip" or d1Trend == "up"
+bool d1OkS = htfFilter == "Выкл" or htfFilter == "По H4 Trend Flip" or d1Trend == "down"
+bool okL = h4OkL and d1OkL
+bool okS = h4OkS and d1OkS
+
+if sigLong
+    if tradeDir != "Только Short" and okL
+        strategy.entry("Long", strategy.long, comment=invertDir ? "Inv ↑" : "TF ↑")
+    else if strategy.position_size < 0
+        strategy.close("Short", comment="Exit S")
+
+if sigShort
+    if tradeDir != "Только Long" and okS
+        strategy.entry("Short", strategy.short, comment=invertDir ? "Inv ↓" : "TF ↓")
+    else if strategy.position_size > 0
+        strategy.close("Long", comment="Exit L")
+
+if (slPct > 0.0 or tpPct > 0.0) and strategy.position_size != 0
+    float avgPx = strategy.position_avg_price
+    if not na(avgPx) and avgPx > 0.0
+        if strategy.position_size > 0
+            float slPx = slPct > 0.0 ? avgPx * (1.0 - slPct / 100.0) : na
+            float tpPx = tpPct > 0.0 ? avgPx * (1.0 + tpPct / 100.0) : na
+            strategy.exit("ExitL", "Long", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
+        else
+            float slPx = slPct > 0.0 ? avgPx * (1.0 + slPct / 100.0) : na
+            float tpPx = tpPct > 0.0 ? avgPx * (1.0 - tpPct / 100.0) : na
+            strategy.exit("ExitS", "Short", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
+
+// ==========================================
+// ВИЗУАЛИЗАЦИЯ НА ГРАФИКЕ
+// ==========================================
+plot(showPcLines ? upper : na, "PC Верхняя", color=#4caf50, linewidth=1)
+plot(showPcLines ? lower : na, "PC Нижняя", color=#f23645, linewidth=1)
+plot(showFlipLines ? lastUpLvl : na, "TF Уровень ↑", color=#089981, linewidth=1)
+plot(showFlipLines ? lastDnLvl : na, "TF Уровень ↓", color=#ff9800, linewidth=1)
+plotshape(showArrows and tfLong, "Trend Flip ↑", shape.triangleup, location.belowbar, #089981)
+plotshape(showArrows and tfShort, "Trend Flip ↓", shape.triangledown, location.abovebar, #f23645)

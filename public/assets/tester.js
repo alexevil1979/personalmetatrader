@@ -9,6 +9,11 @@
   let csrf = '', tChart = null, tLast = null, tShown = 0, tPctMode = false, tTab = 'over', optRows = [], curInputsMeta = [];
 
   const PRESETS = {
+    pctf_h1: {
+      scriptName: 'Price Channel + Trend Flip — Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '365', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { signalSource: 'Trend Flip (↑ / ↓)', tradeDir: 'Обе стороны', invertDir: false, htfFilter: 'Выкл', length: 20, slPct: 0, tpPct: 0, showArrows: true },
+    },
     step_v2_bal: {
       scriptName: 'Step Pullback v2 (PRO)',
       cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '730', cap: '10000', comm: '0.055', slip: '0',
