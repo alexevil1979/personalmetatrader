@@ -2272,7 +2272,7 @@
       + `<div class="dp-row"><label class="chk"><input type="checkbox" id="dpShowBg"${st.showBg !== false ? ' checked' : ''}> Фон между уровнями</label><div class="dp-inline"><input type="range" id="dpAlpha" min="0" max="60" step="5" value="${alphaPct}"><span class="dp-range-val" id="dpAlphaV">${alphaPct}%</span></div></div>`
       + `<div class="dp-row"><div class="dp-inline"><label class="chk"><input type="checkbox" id="dpExtL"${st.extendLeft ? ' checked' : ''}> Продлить влево</label>${hasExtR ? `<label class="chk"><input type="checkbox" id="dpExtR"${(obj.type === 'fibext' ? st.extendRight !== false : !!st.extendRight) ? ' checked' : ''}> Продлить вправо</label>` : ''}${hasRev ? `<label class="chk"><input type="checkbox" id="dpReverse"${st.reverse ? ' checked' : ''}> Перевернуть</label>` : ''}</div></div>`
       + (hasLabels ? `<div class="dp-sec">Подписи уровней</div>`
-        + `<div class="dp-row"><div class="dp-inline"><label class="chk"><input type="checkbox" id="dpShowLevels"${st.showLevels !== false ? ' checked' : ''}> Уровни</label>${hasPrices ? `<label class="chk"><input type="checkbox" id="dpShowPrices"${st.showPrices !== false ? ' checked' : ''}> Цены</label>` : ''}</div><div class="dp-inline"><select id="dpLvFmt">${fmtOpts}</select><select id="dpFontSz">${fsOpts}</select></div></div>`
+        + `<div class="dp-row"><div class="dp-inline"><label class="chk"><input type="checkbox" id="dpShowLevels"${st.showLevels !== false ? ' checked' : ''}> Уровни</label>${hasPrices ? `<label class="chk"><input type="checkbox" id="dpShowPrices"${st.showPrices !== false ? ' checked' : ''}> Цены</label><label class="chk"><input type="checkbox" id="dpShowDist"${st.showDist !== false ? ' checked' : ''}> Шаг до верхнего</label>` : ''}</div><div class="dp-inline"><select id="dpLvFmt">${fmtOpts}</select><select id="dpFontSz">${fsOpts}</select></div></div>`
         + ((hasHalign || hasValign) ? `<div class="dp-row"><span>Позиция текста</span><div class="dp-inline">${hasHalign ? `<select id="dpAlign">${hOpts}</select>` : ''}${hasValign ? `<select id="dpValign">${vOpts}</select>` : ''}</div></div>` : '')
       : '');
   }
@@ -2311,6 +2311,7 @@
       if (chk('#dpReverse') !== null) s.reverse = chk('#dpReverse');
       if (chk('#dpShowLevels') !== null) s.showLevels = chk('#dpShowLevels');
       if (chk('#dpShowPrices') !== null) s.showPrices = chk('#dpShowPrices');
+      if (chk('#dpShowDist') !== null) s.showDist = chk('#dpShowDist');
       if (val('#dpLvFmt') !== null) s.levelFormat = val('#dpLvFmt');
       if (val('#dpAlign') !== null) s.labelAlign = val('#dpAlign');
       if (val('#dpValign') !== null) s.labelValign = val('#dpValign');

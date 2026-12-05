@@ -119,6 +119,7 @@
       fillAlpha: 0.12,
       showLevels: true,
       showPrices: true,
+      showDist: true,
       levelFormat: 'values',
       labelAlign: 'left',
       labelValign: 'top',
@@ -171,17 +172,25 @@
     const n = parseInt(h, 16);
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.min(1, Math.max(0, a)).toFixed(3)})`;
   };
-  const fmtLevelTxt = (st, r, price, prec) => {
+  const fmtLevelTxt = (st, r, price, prec, upperPrice) => {
     const fmt = st.levelFormat || 'values';
     const rTxt = fmt === 'percent'
       ? (Number((r * 100).toFixed(2)) + '%')
       : String(Number(r.toFixed(4)));
     const showL = st.showLevels !== false;
     const showP = st.showPrices !== false && price !== null && price !== undefined && Number.isFinite(price);
-    if (showL && showP) return `${rTxt} (${price.toFixed(prec)})`;
-    if (showL) return rTxt;
-    if (showP) return price.toFixed(prec);
-    return '';
+    const showD = st.showDist !== false && upperPrice !== null && upperPrice !== undefined && Number.isFinite(upperPrice) && Number.isFinite(price);
+    const parts = [];
+    if (showL) parts.push(rTxt);
+    if (showP) parts.push(showL ? `(${price.toFixed(prec)})` : price.toFixed(prec));
+    if (showD) {
+      const diff = Math.abs(upperPrice - price);
+      if (diff > 0) {
+        const pct = Math.abs(upperPrice) > 0 ? (diff / Math.abs(upperPrice)) * 100 : 0;
+        parts.push(`Δ${diff.toFixed(prec)} (${pct.toFixed(2)}%)`);
+      }
+    }
+    return parts.join(' ');
   };
   const colorOf = (o) => (o.style && o.style.color) || DEF_COLOR[o.type] || '#2962ff';
 
@@ -294,27 +303,26 @@
         const p0 = rev ? o.pts[1].p : o.pts[0].p, p1 = rev ? o.pts[0].p : o.pts[1].p;
         const oneCol = st.oneColor && st.color ? st.color : null;
         const hAlign = st.labelAlign || 'left', vAlign = st.labelValign || 'top', fs = st.fontSize || 11;
-        const active = getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v));
-        const ptsY = [];
-        active.forEach((lv) => {
+        const items = [];
+        getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v)).forEach((lv) => {
           const price = p1 + (p0 - p1) * lv.v, y = E.Y(price);
           if (y === null) return;
-          const lc = oneCol || lv.color;
-          ptsY.push({ v: lv.v, y, c: lc });
-          L.push({ ...seg({ x: x1, y }, { x: x2, y }, false, { color: lc }), r: lv.v });
-          const txt = fmtLevelTxt(st, lv.v, price, E.prec);
+          items.push({ v: lv.v, price, y, c: oneCol || lv.color });
+        });
+        items.sort((u, w) => w.price - u.price);
+        items.forEach((it, idx) => {
+          const upperPrice = idx > 0 ? items[idx - 1].price : null;
+          L.push({ ...seg({ x: x1, y: it.y }, { x: x2, y: it.y }, false, { color: it.c }), r: it.v });
+          const txt = fmtLevelTxt(st, it.v, it.price, E.prec, upperPrice);
           if (txt) {
             const tx = hAlign === 'center' ? (x1 + x2) / 2 : hAlign === 'right' ? x2 - 4 : x1 + 4;
-            const ty = vAlign === 'middle' ? y + 3 : vAlign === 'bottom' ? y + fs + 1 : y - 3;
-            T.push({ x: tx, y: ty, s: txt, align: hAlign, color: lc, fontSize: fs });
+            const ty = vAlign === 'middle' ? it.y + 3 : vAlign === 'bottom' ? it.y + fs + 1 : it.y - 3;
+            T.push({ x: tx, y: ty, s: txt, align: hAlign, color: it.c, fontSize: fs });
+          }
+          if (st.showBg !== false && idx > 0) {
+            F.push({ pts: [{ x: x1, y: items[idx - 1].y }, { x: x2, y: items[idx - 1].y }, { x: x2, y: it.y }, { x: x1, y: it.y }], color: it.c });
           }
         });
-        if (st.showBg !== false && ptsY.length >= 2) {
-          ptsY.sort((u, w) => u.v - w.v);
-          for (let i = 1; i < ptsY.length; i++) {
-            F.push({ pts: [{ x: x1, y: ptsY[i - 1].y }, { x: x2, y: ptsY[i - 1].y }, { x: x2, y: ptsY[i].y }, { x: x1, y: ptsY[i].y }], color: ptsY[i].c });
-          }
-        }
         if (st.showTrend !== false) L.push(seg(a, b, true));
         break;
       }
@@ -325,27 +333,26 @@
         const x1 = st.extendLeft ? 0 : c.x, x2 = extR ? W : c.x + span;
         const oneCol = st.oneColor && st.color ? st.color : null;
         const hAlign = st.labelAlign || 'left', vAlign = st.labelValign || 'top', fs = st.fontSize || 11;
-        const active = getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v));
-        const ptsY = [];
-        active.forEach((lv) => {
+        const items = [];
+        getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v)).forEach((lv) => {
           const price = o.pts[2].p + ab * lv.v, y = E.Y(price);
           if (y === null) return;
-          const lc = oneCol || lv.color;
-          ptsY.push({ v: lv.v, y, c: lc });
-          L.push({ ...seg({ x: x1, y }, { x: x2, y }, false, { color: lc }), r: lv.v });
-          const txt = fmtLevelTxt(st, lv.v, price, E.prec);
+          items.push({ v: lv.v, price, y, c: oneCol || lv.color });
+        });
+        items.sort((u, w) => w.price - u.price);
+        items.forEach((it, idx) => {
+          const upperPrice = idx > 0 ? items[idx - 1].price : null;
+          L.push({ ...seg({ x: x1, y: it.y }, { x: x2, y: it.y }, false, { color: it.c }), r: it.v });
+          const txt = fmtLevelTxt(st, it.v, it.price, E.prec, upperPrice);
           if (txt) {
             const tx = hAlign === 'center' ? (x1 + x2) / 2 : hAlign === 'right' ? x2 - 4 : x1 + 4;
-            const ty = vAlign === 'middle' ? y + 3 : vAlign === 'bottom' ? y + fs + 1 : y - 3;
-            T.push({ x: tx, y: ty, s: txt, align: hAlign, color: lc, fontSize: fs });
+            const ty = vAlign === 'middle' ? it.y + 3 : vAlign === 'bottom' ? it.y + fs + 1 : it.y - 3;
+            T.push({ x: tx, y: ty, s: txt, align: hAlign, color: it.c, fontSize: fs });
+          }
+          if (st.showBg !== false && idx > 0) {
+            F.push({ pts: [{ x: x1, y: items[idx - 1].y }, { x: x2, y: items[idx - 1].y }, { x: x2, y: it.y }, { x: x1, y: it.y }], color: it.c });
           }
         });
-        if (st.showBg !== false && ptsY.length >= 2) {
-          ptsY.sort((u, w) => u.v - w.v);
-          for (let i = 1; i < ptsY.length; i++) {
-            F.push({ pts: [{ x: x1, y: ptsY[i - 1].y }, { x: x2, y: ptsY[i - 1].y }, { x: x2, y: ptsY[i].y }, { x: x1, y: ptsY[i].y }], color: ptsY[i].c });
-          }
-        }
         if (st.showTrend !== false) L.push(seg(a, b, true), seg(b, c, true));
         break;
       }
