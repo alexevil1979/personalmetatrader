@@ -16,6 +16,7 @@ tpPct = input.float(0.0, "Тейк-профит (% от входа, 0 = выкл
 showArrows = input.bool(true, "Показывать стрелки Trend Flip", group="Визуализация")
 showFlipLines = input.bool(false, "Показывать линии уровней Trend Flip", group="Визуализация")
 showPcLines = input.bool(false, "Показывать линии Price Channel", group="Визуализация")
+showDirTable = input.bool(true, "Показывать таблицу направления", group="Визуализация")
 
 // ==========================================
 // PRICE CHANNEL
@@ -41,6 +42,9 @@ var float extreme_close = na
 var float flipLevel = na
 var float lastUpLvl = na
 var float lastDnLvl = na
+var string lastDirection = na
+var float firstCandleOpen = na
+var float lastSignalClose = na
 
 bool flip = false
 if na(last_flip_close)
@@ -78,6 +82,10 @@ bool tfLong = false
 bool tfShort = false
 if flip
     last_flip_close := close
+    if barstate.isconfirmed
+        lastDirection := trend == "up" ? "ВВЕРХ" : "ВНИЗ"
+        firstCandleOpen := extreme_open
+        lastSignalClose := close
     if trend == "up"
         tfLong := true
         lastUpLvl := flipLevel
@@ -205,3 +213,58 @@ plot(showFlipLines ? lastUpLvl : na, "TF Уровень ↑", color=#089981, lin
 plot(showFlipLines ? lastDnLvl : na, "TF Уровень ↓", color=#ff9800, linewidth=1)
 plotshape(showArrows and tfLong, "Trend Flip ↑", shape.triangleup, location.belowbar, #089981)
 plotshape(showArrows and tfShort, "Trend Flip ↓", shape.triangledown, location.abovebar, #f23645)
+
+// ==========================================
+// ТАБЛИЦА НАПРАВЛЕНИЯ (СВЕРХУ СПРАВА)
+// ==========================================
+var table directionTable = table.new(position.top_right, 2, 4, bgcolor=color.new(color.black, 20), border_width=2)
+
+if showDirTable and barstate.isconfirmed and not na(lastDirection)
+    directionColor = lastDirection == "ВВЕРХ" ? color.green : color.red
+    table.cell(directionTable, 0, 0, lastDirection, text_color=color.white, bgcolor=directionColor, text_size=size.huge, text_halign=text.align_center)
+
+    tfSeconds = timeframe.in_seconds()
+    barStartTime = time / 1000
+    barEndTime = barStartTime + tfSeconds
+    currentTime = timenow / 1000
+    timeLeft = math.max(0, barEndTime - currentTime)
+    string timeLeftText = na
+
+    if tfSeconds < 60
+        timeLeftText := str.tostring(math.round(timeLeft), "#") + " сек"
+    else if tfSeconds < 3600
+        minutesLeft = math.floor(timeLeft / 60)
+        secondsLeft = math.round(timeLeft % 60)
+        timeLeftText := str.tostring(minutesLeft, "#") + ":" + (secondsLeft < 10 ? "0" : "") + str.tostring(secondsLeft, "#")
+    else
+        hoursLeft = math.floor(timeLeft / 3600)
+        minutesLeft = math.floor((timeLeft % 3600) / 60)
+        secondsLeft = math.round((timeLeft % 3600) % 60)
+        timeLeftText := str.tostring(hoursLeft, "#") + ":" + (minutesLeft < 10 ? "0" : "") + str.tostring(minutesLeft, "#") + ":" + (secondsLeft < 10 ? "0" : "") + str.tostring(secondsLeft, "#")
+
+    timeLeftBgColor = timeLeft < 60 ? (math.round(timeLeft) % 2 == 0 ? color.new(color.red, 20) : color.new(color.black, 40)) : color.new(color.black, 40)
+    table.cell(directionTable, 1, 0, timeLeftText, text_color=color.white, bgcolor=timeLeftBgColor, text_size=size.normal, text_halign=text.align_center)
+
+    currentTf = timeframe.period
+
+    if not na(lastSignalClose)
+        currentPrice = close
+        priceDiff = currentPrice - lastSignalClose
+        if lastDirection == "ВНИЗ"
+            priceDiff := -priceDiff
+
+        formulaText = str.tostring(currentPrice, "#.##") + " - " + str.tostring(lastSignalClose, "#.##") + " = " + str.tostring(priceDiff, "#.##")
+        table.cell(directionTable, 0, 2, formulaText, text_color=color.yellow, bgcolor=color.new(color.black, 50), text_size=size.small, text_halign=text.align_center)
+        table.cell(directionTable, 1, 2, str.tostring(currentPrice, "#.##") + " (разница: " + str.tostring(priceDiff, "#.##") + ")", text_color=color.white, bgcolor=color.new(color.black, 40), text_size=size.small, text_halign=text.align_center)
+
+        if not na(firstCandleOpen)
+            table.cell(directionTable, 0, 3, "Цена разворота: " + str.tostring(firstCandleOpen, "#.##"), text_color=color.aqua, bgcolor=color.new(color.black, 40), text_size=size.small, text_halign=text.align_center)
+
+        if priceDiff > 3500 or priceDiff < -1000
+            table.cell(directionTable, 1, 1, "⚠️ Возможен разворот", text_color=color.yellow, bgcolor=color.new(color.red, 20), text_size=size.small, text_halign=text.align_center)
+        else
+            table.cell(directionTable, 1, 1, currentTf, text_color=color.white, bgcolor=color.new(color.black, 40), text_size=size.normal, text_halign=text.align_center)
+    else
+        table.cell(directionTable, 1, 1, currentTf, text_color=color.white, bgcolor=color.new(color.black, 40), text_size=size.normal, text_halign=text.align_center)
+
+    table.cell(directionTable, 0, 1, "Порог: +3500 / -1000", text_color=color.white, bgcolor=color.new(color.black, 40), text_size=size.small, text_halign=text.align_center)

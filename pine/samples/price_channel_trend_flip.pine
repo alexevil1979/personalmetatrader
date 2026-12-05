@@ -528,9 +528,9 @@ if showTrendFlip or showD1Lines
         d1Flip := false
 
 // ==========================================
-// ВЫВОД ТЕКУЩЕГО НАПРАВЛЕНИЯ СВЕРХУ СЛЕВА
+// ВЫВОД ТЕКУЩЕГО НАПРАВЛЕНИЯ СВЕРХУ СПРАВА
 // ==========================================
-var table directionTable = table.new(position.top_left, 2, 4, bgcolor=color.new(color.black, 20), border_width=2)
+var table directionTable = table.new(position.top_right, 2, 4, bgcolor=color.new(color.black, 20), border_width=2)
 
 if barstate.isconfirmed and not na(lastDirection)
     directionColor = lastDirection == "ВВЕРХ" ? color.green : color.red
