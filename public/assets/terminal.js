@@ -3480,6 +3480,13 @@ if showLabels and ta.crossunder(close, ma)
       renderInd();
       $('#indSearch').focus();
       await loadUserScriptsCat();
+      const mqlInsts = panes[active].cfg.indicators.filter((x) => x.type === 'mql' && x.scriptId);
+      if (mqlInsts.length) {
+        await Promise.all(mqlInsts.map(async (inst) => {
+          const d = await call('POST', `mql/scripts/${inst.scriptId}/describe`).catch(() => null);
+          if (d && d.ok && d.info && Array.isArray(d.info.inputs)) inst.meta = { ...(inst.meta || {}), inputs: d.info.inputs };
+        }));
+      }
       if (!$('#indDlg').classList.contains('hidden')) renderInd();
     };
     $('#indClose').onclick = () => $('#indDlg').classList.add('hidden');

@@ -1,5 +1,5 @@
 //@version=5
-indicator("Price Channel + Trend Flip", overlay=true, max_labels_count=100)
+indicator("Price Channel + Trend Flip", overlay=true, max_labels_count=50000)
 
 // ==========================================
 // ПАРАМЕТРЫ PRICE CHANNEL
@@ -19,7 +19,17 @@ maxBodyUsd = input.float(500.0, "Special: Макс. тело 4-й свечи (US
 showTrendFlip = input.bool(true, "Trend Flip: Показывать стрелки разворота", group="Trend Flip")
 maxSeries = input.float(500.0, "Trend Flip: Максимальная интенсивность серии", minval=1.0, group="Trend Flip")
 // Кол-во уровней линий на сторону (вверх и вниз). Макс. 5 => всего до 10 линий.
-trendFlipLinesCount = input.int(5, "Trend Flip: Кол-во уровней линий (на сторону)", minval=1, maxval=5, group="Trend Flip")
+trendFlipLinesCount = input.int(5, "Trend Flip: Кол-во уровней линий (на сторону)", minval=0, maxval=5, group="Trend Flip")
+
+// ==========================================
+// ПАРАМЕТРЫ ЛИНИЙ ПО ТИПАМ
+// ==========================================
+showPcUpperLine = input.bool(false, "Линии: Price Channel верхняя", group="Линии")
+showPcLowerLine = input.bool(false, "Линии: Price Channel нижняя", group="Линии")
+showTfUpLines = input.bool(true, "Линии: Trend Flip вверх (зелёные)", group="Линии")
+showTfDownLines = input.bool(true, "Линии: Trend Flip вниз (красные)", group="Линии")
+showH4Lines = input.bool(false, "Линии: Trend Flip H4 (пунктир)", group="Линии")
+showD1Lines = input.bool(false, "Линии: Trend Flip D1 (точки)", group="Линии")
 
 // ==========================================
 // PRICE CHANNEL: РАСЧЕТ КАНАЛОВ
@@ -38,8 +48,8 @@ shortSignal = low == lowerPrev
 // ==========================================
 // PRICE CHANNEL: КАНАЛЫ НА ГРАФИКЕ
 // ==========================================
-//plot(upper, "Upper Channel", color=color.new(color.green, 0), linewidth=2)
-//plot(lower, "Lower Channel", color=color.new(color.red, 0), linewidth=2)
+plot(showPcUpperLine ? upper : na, "Upper Channel", color=color.new(color.green, 0), linewidth=2)
+plot(showPcLowerLine ? lower : na, "Lower Channel", color=color.new(color.red, 0), linewidth=2)
 
 // ==========================================
 // PRICE CHANNEL: СИГНАЛЫ СТРЕЛКАМИ ЧЕРЕЗ LABEL
@@ -132,7 +142,7 @@ isH4BarClose = isH1 and ((h4CloseHour + 1) % 4 == 0) and (h4CloseMinute == 0)
 // ==========================================
 flip = false
 
-if showTrendFlip
+if showTrendFlip or showTfUpLines or showTfDownLines
     if na(last_flip_close)
         trend := close > open ? "up" : "down"
         last_flip_close := close
@@ -187,7 +197,7 @@ if showTrendFlip
             down_series_total += -delta
             last_increase := false
 
-        if showTrendFlip and barstate.isconfirmed
+        if barstate.isconfirmed
             lastDirection := trend == "up" ? "ВВЕРХ" : "ВНИЗ"
             firstCandleOpen := extreme_open
             lastSignalClose := close
@@ -198,20 +208,21 @@ if showTrendFlip
         h1OffsetDown = low - barRange * 0.5
         h1OffsetUp = high + barRange * 0.5
 
-        if trend == "up"
-            if delta > 0
-                labelText = "↑\nΔ: " + str.tostring(math.round(delta), "#")
-                label.new(bar_index, h1OffsetDown, labelText, yloc=yloc.price, style=label.style_label_center, color=labelColor, textcolor=color.white, size=size.small)
+        if showTrendFlip
+            if trend == "up"
+                if delta > 0
+                    labelText = "↑\nΔ: " + str.tostring(math.round(delta), "#")
+                    label.new(bar_index, h1OffsetDown, labelText, yloc=yloc.price, style=label.style_label_center, color=labelColor, textcolor=color.white, size=size.small)
+                else
+                    labelText = "↑"
+                    label.new(bar_index, h1OffsetDown, labelText, yloc=yloc.price, style=label.style_label_center, color=labelColor, textcolor=color.white, size=size.small)
             else
-                labelText = "↑"
-                label.new(bar_index, h1OffsetDown, labelText, yloc=yloc.price, style=label.style_label_center, color=labelColor, textcolor=color.white, size=size.small)
-        else
-            if delta > 0
-                labelText = "↓\nΔ: " + str.tostring(math.round(delta), "#")
-                label.new(bar_index, h1OffsetUp, labelText, yloc=yloc.price, style=label.style_label_center, color=labelColor, textcolor=color.white, size=size.small)
-            else
-                labelText = "↓"
-                label.new(bar_index, h1OffsetUp, labelText, yloc=yloc.price, style=label.style_label_center, color=labelColor, textcolor=color.white, size=size.small)
+                if delta > 0
+                    labelText = "↓\nΔ: " + str.tostring(math.round(delta), "#")
+                    label.new(bar_index, h1OffsetUp, labelText, yloc=yloc.price, style=label.style_label_center, color=labelColor, textcolor=color.white, size=size.small)
+                else
+                    labelText = "↓"
+                    label.new(bar_index, h1OffsetUp, labelText, yloc=yloc.price, style=label.style_label_center, color=labelColor, textcolor=color.white, size=size.small)
 
         // Рисуем/обновляем горизонтальные линии по последним стрелкам (до 5 уровней вверх и 5 вниз)
         if not na(flipLevel)
@@ -238,16 +249,17 @@ if showTrendFlip
                     line.delete(lastUpArrowLine5)
                     lastUpArrowLine5 := na
 
-                if trendFlipLinesCount >= 1 and not na(lastUpArrowLevel1)
-                    lastUpArrowLine1 := line.new(x1=bar_index, y1=lastUpArrowLevel1, x2=bar_index + 500, y2=lastUpArrowLevel1, extend=extend.both, color=color.new(color.green, 10), style=line.style_solid, width=3, xloc=xloc.bar_index)
-                if trendFlipLinesCount >= 2 and not na(lastUpArrowLevel2)
-                    lastUpArrowLine2 := line.new(x1=bar_index, y1=lastUpArrowLevel2, x2=bar_index + 500, y2=lastUpArrowLevel2, extend=extend.both, color=color.new(color.green, 25), style=line.style_solid, width=3, xloc=xloc.bar_index)
-                if trendFlipLinesCount >= 3 and not na(lastUpArrowLevel3)
-                    lastUpArrowLine3 := line.new(x1=bar_index, y1=lastUpArrowLevel3, x2=bar_index + 500, y2=lastUpArrowLevel3, extend=extend.both, color=color.new(color.green, 30), style=line.style_solid, width=3, xloc=xloc.bar_index)
-                if trendFlipLinesCount >= 4 and not na(lastUpArrowLevel4)
-                    lastUpArrowLine4 := line.new(x1=bar_index, y1=lastUpArrowLevel4, x2=bar_index + 500, y2=lastUpArrowLevel4, extend=extend.both, color=color.new(color.green, 35), style=line.style_solid, width=3, xloc=xloc.bar_index)
-                if trendFlipLinesCount >= 5 and not na(lastUpArrowLevel5)
-                    lastUpArrowLine5 := line.new(x1=bar_index, y1=lastUpArrowLevel5, x2=bar_index + 500, y2=lastUpArrowLevel5, extend=extend.both, color=color.new(color.green, 40), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                if showTfUpLines
+                    if trendFlipLinesCount >= 1 and not na(lastUpArrowLevel1)
+                        lastUpArrowLine1 := line.new(x1=bar_index, y1=lastUpArrowLevel1, x2=bar_index + 500, y2=lastUpArrowLevel1, extend=extend.both, color=color.new(color.green, 10), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                    if trendFlipLinesCount >= 2 and not na(lastUpArrowLevel2)
+                        lastUpArrowLine2 := line.new(x1=bar_index, y1=lastUpArrowLevel2, x2=bar_index + 500, y2=lastUpArrowLevel2, extend=extend.both, color=color.new(color.green, 25), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                    if trendFlipLinesCount >= 3 and not na(lastUpArrowLevel3)
+                        lastUpArrowLine3 := line.new(x1=bar_index, y1=lastUpArrowLevel3, x2=bar_index + 500, y2=lastUpArrowLevel3, extend=extend.both, color=color.new(color.green, 30), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                    if trendFlipLinesCount >= 4 and not na(lastUpArrowLevel4)
+                        lastUpArrowLine4 := line.new(x1=bar_index, y1=lastUpArrowLevel4, x2=bar_index + 500, y2=lastUpArrowLevel4, extend=extend.both, color=color.new(color.green, 35), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                    if trendFlipLinesCount >= 5 and not na(lastUpArrowLevel5)
+                        lastUpArrowLine5 := line.new(x1=bar_index, y1=lastUpArrowLevel5, x2=bar_index + 500, y2=lastUpArrowLevel5, extend=extend.both, color=color.new(color.green, 40), style=line.style_solid, width=3, xloc=xloc.bar_index)
             else
                 lastDownArrowLevel5 := lastDownArrowLevel4
                 lastDownArrowLevel4 := lastDownArrowLevel3
@@ -271,16 +283,17 @@ if showTrendFlip
                     line.delete(lastDownArrowLine5)
                     lastDownArrowLine5 := na
 
-                if trendFlipLinesCount >= 1 and not na(lastDownArrowLevel1)
-                    lastDownArrowLine1 := line.new(x1=bar_index, y1=lastDownArrowLevel1, x2=bar_index + 500, y2=lastDownArrowLevel1, extend=extend.both, color=color.new(color.red, 10), style=line.style_solid, width=3, xloc=xloc.bar_index)
-                if trendFlipLinesCount >= 2 and not na(lastDownArrowLevel2)
-                    lastDownArrowLine2 := line.new(x1=bar_index, y1=lastDownArrowLevel2, x2=bar_index + 500, y2=lastDownArrowLevel2, extend=extend.both, color=color.new(color.red, 25), style=line.style_solid, width=3, xloc=xloc.bar_index)
-                if trendFlipLinesCount >= 3 and not na(lastDownArrowLevel3)
-                    lastDownArrowLine3 := line.new(x1=bar_index, y1=lastDownArrowLevel3, x2=bar_index + 500, y2=lastDownArrowLevel3, extend=extend.both, color=color.new(color.red, 30), style=line.style_solid, width=3, xloc=xloc.bar_index)
-                if trendFlipLinesCount >= 4 and not na(lastDownArrowLevel4)
-                    lastDownArrowLine4 := line.new(x1=bar_index, y1=lastDownArrowLevel4, x2=bar_index + 500, y2=lastDownArrowLevel4, extend=extend.both, color=color.new(color.red, 35), style=line.style_solid, width=3, xloc=xloc.bar_index)
-                if trendFlipLinesCount >= 5 and not na(lastDownArrowLevel5)
-                    lastDownArrowLine5 := line.new(x1=bar_index, y1=lastDownArrowLevel5, x2=bar_index + 500, y2=lastDownArrowLevel5, extend=extend.both, color=color.new(color.red, 40), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                if showTfDownLines
+                    if trendFlipLinesCount >= 1 and not na(lastDownArrowLevel1)
+                        lastDownArrowLine1 := line.new(x1=bar_index, y1=lastDownArrowLevel1, x2=bar_index + 500, y2=lastDownArrowLevel1, extend=extend.both, color=color.new(color.red, 10), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                    if trendFlipLinesCount >= 2 and not na(lastDownArrowLevel2)
+                        lastDownArrowLine2 := line.new(x1=bar_index, y1=lastDownArrowLevel2, x2=bar_index + 500, y2=lastDownArrowLevel2, extend=extend.both, color=color.new(color.red, 25), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                    if trendFlipLinesCount >= 3 and not na(lastDownArrowLevel3)
+                        lastDownArrowLine3 := line.new(x1=bar_index, y1=lastDownArrowLevel3, x2=bar_index + 500, y2=lastDownArrowLevel3, extend=extend.both, color=color.new(color.red, 30), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                    if trendFlipLinesCount >= 4 and not na(lastDownArrowLevel4)
+                        lastDownArrowLine4 := line.new(x1=bar_index, y1=lastDownArrowLevel4, x2=bar_index + 500, y2=lastDownArrowLevel4, extend=extend.both, color=color.new(color.red, 35), style=line.style_solid, width=3, xloc=xloc.bar_index)
+                    if trendFlipLinesCount >= 5 and not na(lastDownArrowLevel5)
+                        lastDownArrowLine5 := line.new(x1=bar_index, y1=lastDownArrowLevel5, x2=bar_index + 500, y2=lastDownArrowLevel5, extend=extend.both, color=color.new(color.red, 40), style=line.style_solid, width=3, xloc=xloc.bar_index)
 
         last_flip_close := close
         prev_total_result := total_result
@@ -312,7 +325,7 @@ var line h4LevelLine2 = na
 var line h4PrevOpenLine = na
 var line h4PrevCloseLine = na
 
-if showTrendFlip
+if showTrendFlip or showH4Lines
     if na(h4LastFlipClose)
         h4Trend := h4Close > h4Open ? "up" : "down"
         h4LastFlipClose := h4Close
@@ -363,7 +376,7 @@ if showTrendFlip
             h4DownSeriesTotal += -h4Delta
             h4LastIncrease := false
 
-        if showTrendFlip and barstate.isconfirmed
+        if barstate.isconfirmed
             h4LastDirection := h4Trend == "up" ? "ВВЕРХ" : "ВНИЗ"
             h4FirstCandleOpen := h4ExtremeOpen
             h4LastSignalClose := h4Close
@@ -389,6 +402,12 @@ if showTrendFlip
         if not na(h4LevelLine2)
             line.delete(h4LevelLine2)
             h4LevelLine2 := na
+
+        if showH4Lines
+            if not na(h4LastArrowPrice1)
+                h4LevelLine1 := line.new(x1=bar_index, y1=h4LastArrowPrice1, x2=bar_index + 500, y2=h4LastArrowPrice1, extend=extend.both, color=h4LastArrowTrend1 == "up" ? color.new(color.teal, 15) : color.new(color.orange, 15), style=line.style_dashed, width=2, xloc=xloc.bar_index)
+            if not na(h4LastArrowPrice2)
+                h4LevelLine2 := line.new(x1=bar_index, y1=h4LastArrowPrice2, x2=bar_index + 500, y2=h4LastArrowPrice2, extend=extend.both, color=h4LastArrowTrend2 == "up" ? color.new(color.teal, 40) : color.new(color.orange, 40), style=line.style_dashed, width=2, xloc=xloc.bar_index)
 
         h4LastFlipClose := h4Close
         h4PrevTotalResult := h4TotalResult
@@ -420,7 +439,7 @@ var line d1LevelLine2 = na
 var line d1PrevOpenLine = na
 var line d1PrevCloseLine = na
 
-if showTrendFlip
+if showTrendFlip or showD1Lines
     if na(d1LastFlipClose)
         d1Trend := d1Close > d1Open ? "up" : "down"
         d1LastFlipClose := d1Close
@@ -471,7 +490,7 @@ if showTrendFlip
             d1DownSeriesTotal += -d1Delta
             d1LastIncrease := false
 
-        if showTrendFlip and barstate.isconfirmed
+        if barstate.isconfirmed
             d1LastDirection := d1Trend == "up" ? "ВВЕРХ" : "ВНИЗ"
             d1FirstCandleOpen := d1ExtremeOpen
             d1LastSignalClose := d1Close
@@ -497,6 +516,12 @@ if showTrendFlip
         if not na(d1LevelLine2)
             line.delete(d1LevelLine2)
             d1LevelLine2 := na
+
+        if showD1Lines
+            if not na(d1LastArrowPrice1)
+                d1LevelLine1 := line.new(x1=bar_index, y1=d1LastArrowPrice1, x2=bar_index + 500, y2=d1LastArrowPrice1, extend=extend.both, color=d1LastArrowTrend1 == "up" ? color.new(color.blue, 15) : color.new(color.purple, 15), style=line.style_dotted, width=2, xloc=xloc.bar_index)
+            if not na(d1LastArrowPrice2)
+                d1LevelLine2 := line.new(x1=bar_index, y1=d1LastArrowPrice2, x2=bar_index + 500, y2=d1LastArrowPrice2, extend=extend.both, color=d1LastArrowTrend2 == "up" ? color.new(color.blue, 40) : color.new(color.purple, 40), style=line.style_dotted, width=2, xloc=xloc.bar_index)
 
         d1LastFlipClose := d1Close
         d1PrevTotalResult := d1TotalResult
