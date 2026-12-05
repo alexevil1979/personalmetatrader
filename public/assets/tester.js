@@ -9,6 +9,26 @@
   let csrf = '', tChart = null, tLast = null, tShown = 0, tPctMode = false, tTab = 'over', optRows = [], curInputsMeta = [];
 
   const PRESETS = {
+    step_v2_bal: {
+      scriptName: 'Step Pullback v2 (PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Баланс PRO (M15): Пир.+50%@3R + АнтиМарт ×1.5 (Риск 4% ≤5x)', stepPts: 4200, tpOverPct: 15.0, slStepPct: 30, ddTrigPct: 65, startDir: 'Short', riskPct: 4.0, maxLev: 3.5, winMult: 1.5, winMaxSteps: 2, lossMult: 1.0, pyrR: 3.0, pyrPct: 50, pyrMaxLev: 5.0, pyrSlMode: 'В БУ 1-й ноги', tp1R: 0, tp1Pct: 0, tp1MoveBe: false, skipAfterSl: 2, rearmOnVirtSl: false },
+    },
+    step_v2_turbo: {
+      scriptName: 'Step Pullback v2 (PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Турбо (M15): Пир.+50%@3R + АнтиМарт ×1.5 (Риск 5% ≤5x)', stepPts: 4200, tpOverPct: 15.0, slStepPct: 30, ddTrigPct: 65, startDir: 'Short', riskPct: 5.0, maxLev: 4.0, winMult: 1.5, winMaxSteps: 2, lossMult: 1.0, pyrR: 3.0, pyrPct: 50, pyrMaxLev: 5.0, pyrSlMode: 'В БУ 1-й ноги', tp1R: 0, tp1Pct: 0, tp1MoveBe: false, skipAfterSl: 2, rearmOnVirtSl: false },
+    },
+    step_v2_safe: {
+      scriptName: 'Step Pullback v2 (PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Сейф (M15): Пир.+50%@3R (Риск 3.5% ≤3.5x)', stepPts: 4200, tpOverPct: 15.0, slStepPct: 30, ddTrigPct: 65, startDir: 'Short', riskPct: 3.5, maxLev: 2.5, winMult: 1.0, winMaxSteps: 2, lossMult: 1.0, pyrR: 3.0, pyrPct: 50, pyrMaxLev: 3.5, pyrSlMode: 'В БУ 1-й ноги', tp1R: 0, tp1Pct: 0, tp1MoveBe: false, skipAfterSl: 2, rearmOnVirtSl: false },
+    },
+    step_v2_top2: {
+      scriptName: 'Step Pullback v2 (PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'Топ-2 PRO (M15 OOS): 1800 / SL 80% + Пир.+50%@3R + Анти ×1.5', stepPts: 1800, tpOverPct: 10.0, slStepPct: 80, ddTrigPct: 20, startDir: 'Long', riskPct: 5.0, maxLev: 4.0, winMult: 1.5, winMaxSteps: 2, lossMult: 1.0, pyrR: 3.0, pyrPct: 50, pyrMaxLev: 5.0, pyrSlMode: 'В БУ 1-й ноги', tp1R: 0, tp1Pct: 0, tp1MoveBe: false, skipAfterSl: 2, rearmOnVirtSl: false },
+    },
     step_v1_opt: {
       scriptName: 'Step Pullback v1 (Лимитка + Динам. TP)',
       cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '180', cap: '10000', comm: '0.055', slip: '0',
