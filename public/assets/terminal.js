@@ -21,7 +21,7 @@
     category: 'linear', theme: 'dark', tz: 'UTC', layout: '1',
     syncOpts: { symbol: false, tf: false, crosshair: false, range: false },
     splits: {}, layoutName: '', favInds: [], favTools: DEF_FAV_TOOLS.slice(), chartOpts: { ...DEF_CHART_OPTS },
-    watch: {}, watchLists: {}, watchFlags: {}, drawDefaults: {}, indPresets: {}, showWatch: true, showInfo: true, showLegend: true, panes: [],
+    watch: {}, watchLists: {}, watchFlags: {}, drawDefaults: {}, indPresets: {}, allDrawHidden: false, magnetMode: 'off', stayInDraw: false, showWatch: true, showInfo: true, showLegend: true, panes: [],
   };
   const normLayout = (v) => (v === 2 || v === '2' ? '2v' : LAYOUT_LABELS[String(v)] ? String(v) : '1');
   function applyStatePatch(src) {
@@ -42,8 +42,15 @@
     if (!state.watchFlags || typeof state.watchFlags !== 'object') state.watchFlags = {};
     if (!state.drawDefaults || typeof state.drawDefaults !== 'object') state.drawDefaults = {};
     if (!state.indPresets || typeof state.indPresets !== 'object') state.indPresets = {};
+    state.allDrawHidden = !!state.allDrawHidden; allDrawHidden = state.allDrawHidden;
+    state.magnetMode = ['off', 'weak', 'strong'].includes(state.magnetMode) ? state.magnetMode : 'off'; magnetMode = state.magnetMode;
+    state.stayInDraw = !!state.stayInDraw; stayInDraw = state.stayInDraw;
     if (window.PMTDraw && PMTDraw.syncDefaults && Object.keys(state.drawDefaults).length) PMTDraw.syncDefaults(state.drawDefaults);
     if (!Array.isArray(state.panes)) state.panes = [];
+    if (panes.length) {
+      panes.forEach((pn) => pn.dw && pn.dw.setHidden(allDrawHidden));
+      syncToolStates();
+    }
   }
   const save = () => store.set('state', { ...state, panes: panes.map((p) => p.cfg) });
 
@@ -2147,14 +2154,14 @@
       else if (act === 'redo') { if (!p.dw.redo()) PMTUx.toast('Нечего повторять'); }
       else if (act === 'magnet') {
         magnetMode = magnetMode === 'off' ? 'weak' : magnetMode === 'weak' ? 'strong' : 'off';
-        syncToolStates();
+        state.magnetMode = magnetMode; save(); syncToolStates();
         PMTUx.toast('Магнит: ' + ({ off: 'выкл', weak: 'слабый (OHLC)', strong: 'сильный (OHLC)' })[magnetMode]);
       } else if (act === 'stay') {
-        stayInDraw = !stayInDraw; syncToolStates();
+        stayInDraw = !stayInDraw; state.stayInDraw = stayInDraw; save(); syncToolStates();
       } else if (act === 'hideall') {
-        allDrawHidden = !allDrawHidden;
+        allDrawHidden = !allDrawHidden; state.allDrawHidden = allDrawHidden;
         panes.forEach((pn) => pn.dw.setHidden(allDrawHidden));
-        syncToolStates();
+        save(); syncToolStates();
       }
     };
     el.addEventListener('contextmenu', (e) => {
@@ -2167,6 +2174,7 @@
       save(); renderFavTools();
     });
     p.el.appendChild(el);
+    syncToolStates();
   }
   function renderFavTools() {
     const bar = $('#favToolsBar'); if (!bar) return;
