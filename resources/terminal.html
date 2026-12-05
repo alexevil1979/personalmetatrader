@@ -319,26 +319,20 @@
   <button id="objDel" title="Удалить (Del)">🗑</button>
 </div>
 
-<div id="drawPropsDlg" class="dlg hidden"><div class="dlgbox setbox" style="width:min(400px,94vw)">
+<div id="drawPropsDlg" class="dlg hidden"><div class="dlgbox setbox dp-box">
   <div class="sethead"><div class="settitle" id="dpTitle">Свойства объекта</div><button id="dpClose" class="setx">✕</button></div>
-  <div class="setpan" style="padding-bottom:14px">
-    <div class="al-grid2">
-      <label class="setlab">Цвет <input type="color" id="dpColor"></label>
-      <label class="setlab">Толщина <input type="number" id="dpWidth" min="1" max="6"></label>
-    </div>
-    <div class="al-grid2">
-      <label class="setlab">Линия <select id="dpDash"><option value="solid">Сплошная</option><option value="dashed">Пунктир</option><option value="dotted">Точки</option></select></label>
-      <label class="setlab">Заливка (%) <input type="number" id="dpAlpha" min="0" max="60" step="5"></label>
-    </div>
-    <label class="setlab">Текст / подпись <input id="dpText" placeholder="необязательно"></label>
-    <div class="dlgrow" style="margin:0">
-      <label class="chk"><input type="checkbox" id="dpExtL"> Продлить влево</label>
-      <label class="chk"><input type="checkbox" id="dpExtR"> Продлить вправо</label>
-      <label class="chk"><input type="checkbox" id="dpLock"> Блок</label>
-    </div>
-    <div class="setsec">Координаты цены</div>
-    <div id="dpCoords" class="al-grid2"></div>
-    <div class="setbtns"><button id="dpSave" class="btnpri" type="button">Применить</button><button id="dpCancel" class="btnsec" type="button">Отмена</button></div>
+  <div id="dpTabs" class="settabs">
+    <button type="button" class="settab on" data-dpt="style">Стиль</button>
+    <button type="button" class="settab" data-dpt="coords">Координаты</button>
+  </div>
+  <div id="dpPanStyle" class="dp-body"></div>
+  <div id="dpPanCoords" class="dp-body hidden"></div>
+  <div class="dlgfoot">
+    <button id="dpReset" class="btnsec" type="button" title="Сбросить настройки по умолчанию">Сбросить</button>
+    <button id="dpSaveDef" class="btnsec" type="button" title="Сохранить как шаблон для новых рисунков этого типа">По умолчанию</button>
+    <span class="grow"></span>
+    <button id="dpCancel" class="btnsec" type="button">Отмена</button>
+    <button id="dpSave" class="btnpri" type="button">ОК</button>
   </div>
 </div></div>
 

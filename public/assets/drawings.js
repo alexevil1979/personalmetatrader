@@ -34,6 +34,155 @@
   };
   const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
   const SERVICE = ['levelup', 'leveldn', 'alertline', 'tradeline'];
+  const LEVEL_TOOLS = ['fibret', 'fibext', 'fibfan', 'fibtime', 'pitchfork', 'channel'];
+  const DEFAULT_LEVELS = {
+    fibret: [
+      { on: true, v: 0, color: '#787b86' },
+      { on: true, v: 0.236, color: '#f23645' },
+      { on: true, v: 0.382, color: '#ff9800' },
+      { on: true, v: 0.5, color: '#4caf50' },
+      { on: true, v: 0.618, color: '#089981' },
+      { on: true, v: 0.786, color: '#00bcd4' },
+      { on: true, v: 1, color: '#787b86' },
+      { on: false, v: 1.272, color: '#2962ff' },
+      { on: false, v: 1.414, color: '#9c27b0' },
+      { on: false, v: 1.618, color: '#2962ff' },
+      { on: false, v: 2.618, color: '#e91e63' },
+      { on: false, v: -0.236, color: '#f23645' },
+      { on: false, v: -0.618, color: '#089981' },
+    ],
+    fibext: [
+      { on: true, v: 0, color: '#787b86' },
+      { on: false, v: 0.236, color: '#f23645' },
+      { on: false, v: 0.382, color: '#ff9800' },
+      { on: true, v: 0.5, color: '#4caf50' },
+      { on: true, v: 0.618, color: '#089981' },
+      { on: false, v: 0.786, color: '#00bcd4' },
+      { on: true, v: 1, color: '#787b86' },
+      { on: false, v: 1.272, color: '#9c27b0' },
+      { on: true, v: 1.618, color: '#2962ff' },
+      { on: false, v: 2, color: '#ff9800' },
+      { on: true, v: 2.618, color: '#e91e63' },
+      { on: false, v: 3.618, color: '#9c27b0' },
+      { on: false, v: 4.236, color: '#f23645' },
+    ],
+    fibfan: [
+      { on: false, v: 0, color: '#787b86' },
+      { on: false, v: 0.236, color: '#f23645' },
+      { on: true, v: 0.382, color: '#ff9800' },
+      { on: true, v: 0.5, color: '#4caf50' },
+      { on: true, v: 0.618, color: '#089981' },
+      { on: false, v: 0.786, color: '#00bcd4' },
+      { on: true, v: 1, color: '#787b86' },
+    ],
+    fibtime: [
+      { on: true, v: 0, color: '#787b86' },
+      { on: true, v: 1, color: '#f23645' },
+      { on: true, v: 2, color: '#ff9800' },
+      { on: true, v: 3, color: '#4caf50' },
+      { on: true, v: 5, color: '#089981' },
+      { on: true, v: 8, color: '#00bcd4' },
+      { on: true, v: 13, color: '#2962ff' },
+      { on: true, v: 21, color: '#9c27b0' },
+      { on: true, v: 34, color: '#e91e63' },
+      { on: false, v: 55, color: '#787b86' },
+      { on: false, v: 89, color: '#787b86' },
+    ],
+    pitchfork: [
+      { on: false, v: 0.25, color: '#f23645' },
+      { on: false, v: 0.382, color: '#ff9800' },
+      { on: true, v: 0.5, color: '#4caf50' },
+      { on: false, v: 0.618, color: '#089981' },
+      { on: false, v: 0.75, color: '#00bcd4' },
+      { on: true, v: 1, color: '#2962ff' },
+      { on: false, v: 1.5, color: '#9c27b0' },
+      { on: false, v: 2, color: '#e91e63' },
+    ],
+    channel: [
+      { on: false, v: 0.25, color: '#787b86' },
+      { on: true, v: 0.5, color: '#2962ff' },
+      { on: false, v: 0.75, color: '#787b86' },
+    ],
+  };
+  const defaultLevels = (type) => (DEFAULT_LEVELS[type] || []).map((lv) => ({ ...lv }));
+  const getLevels = (o) => (o && o.style && Array.isArray(o.style.levels)
+    ? o.style.levels.map((lv) => ({ on: lv.on !== false, v: Number(lv.v), color: lv.color || '#787b86' }))
+    : defaultLevels(o && o.type));
+  const defaultStyle = (type) => {
+    const base = { color: null, width: 1, dash: 'solid' };
+    if (!LEVEL_TOOLS.includes(type)) return base;
+    return {
+      ...base,
+      levels: defaultLevels(type),
+      showTrend: true,
+      showBg: true,
+      fillAlpha: 0.12,
+      showLevels: true,
+      showPrices: true,
+      levelFormat: 'values',
+      labelAlign: 'left',
+      labelValign: 'top',
+      fontSize: 11,
+      oneColor: false,
+      reverse: false,
+      extendLeft: false,
+      extendRight: type === 'fibext',
+    };
+  };
+  let toolDefaultsCache = null;
+  const loadToolDefaults = () => {
+    if (toolDefaultsCache) return toolDefaultsCache;
+    try { toolDefaultsCache = JSON.parse(localStorage.getItem('pmt.drawDefaults') || '{}') || {}; }
+    catch { toolDefaultsCache = {}; }
+    return toolDefaultsCache;
+  };
+  const getToolDefault = (type) => {
+    const def = defaultStyle(type), saved = loadToolDefaults()[type];
+    if (!saved || typeof saved !== 'object') return def;
+    const out = { ...def, ...saved };
+    if (Array.isArray(saved.levels)) out.levels = saved.levels.map((lv) => ({ on: lv.on !== false, v: Number(lv.v), color: lv.color || '#787b86' }));
+    return out;
+  };
+  const saveToolDefault = (type, style) => {
+    const map = loadToolDefaults();
+    const copy = JSON.parse(JSON.stringify(style || {}));
+    delete copy.locked;
+    delete copy.hidden;
+    map[type] = copy;
+    try { localStorage.setItem('pmt.drawDefaults', JSON.stringify(map)); } catch { /* quota */ }
+    return map;
+  };
+  const resetToolDefault = (type) => {
+    const map = loadToolDefaults();
+    delete map[type];
+    try { localStorage.setItem('pmt.drawDefaults', JSON.stringify(map)); } catch { /* quota */ }
+    return map;
+  };
+  const syncDefaults = (map) => {
+    if (!map || typeof map !== 'object') return;
+    toolDefaultsCache = JSON.parse(JSON.stringify(map));
+    try { localStorage.setItem('pmt.drawDefaults', JSON.stringify(toolDefaultsCache)); } catch { /* quota */ }
+  };
+  const hexRgba = (hex, a) => {
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(hex || ''));
+    if (!m) return hex || 'rgba(41,98,255,0.12)';
+    let h = m[1];
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    const n = parseInt(h, 16);
+    return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.min(1, Math.max(0, a)).toFixed(3)})`;
+  };
+  const fmtLevelTxt = (st, r, price, prec) => {
+    const fmt = st.levelFormat || 'values';
+    const rTxt = fmt === 'percent'
+      ? (Number((r * 100).toFixed(2)) + '%')
+      : String(Number(r.toFixed(4)));
+    const showL = st.showLevels !== false;
+    const showP = st.showPrices !== false && price !== null && price !== undefined && Number.isFinite(price);
+    if (showL && showP) return `${rTxt} (${price.toFixed(prec)})`;
+    if (showL) return rTxt;
+    if (showP) return price.toFixed(prec);
+    return '';
+  };
   const colorOf = (o) => (o.style && o.style.color) || DEF_COLOR[o.type] || '#2962ff';
 
   const far = (a, b, W, H) => { const dx = b.x - a.x, dy = b.y - a.y, len = Math.hypot(dx, dy) || 1, k = (W + H) * 3 / len; return { x: a.x + dx * k, y: a.y + dy * k }; };
@@ -125,50 +274,149 @@
       case 'channel': {
         const dx = b.x - a.x, base = dx === 0 ? a.y : a.y + (b.y - a.y) * (c.x - a.x) / dx, dy = c.y - base;
         const a2 = { x: a.x, y: a.y + dy }, b2 = { x: b.x, y: b.y + dy };
-        L.push(seg(a, b), seg(a2, b2), seg(a, a2, true), seg(b, b2, true));
-        F.push({ pts: [a, b, b2, a2] });
+        const p1L = st.extendLeft ? far(b, a, W, H) : a, p1R = st.extendRight ? far(a, b, W, H) : b;
+        const p2L = st.extendLeft ? far(b2, a2, W, H) : a2, p2R = st.extendRight ? far(a2, b2, W, H) : b2;
+        L.push(seg(p1L, p1R), seg(p2L, p2R));
+        if (st.showTrend !== false) L.push(seg(a, a2, true), seg(b, b2, true));
+        if (st.showBg !== false) F.push({ pts: [p1L, p1R, p2R, p2L] });
+        const oneCol = st.oneColor && st.color ? st.color : null;
+        getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v)).forEach((lv) => {
+          const la = { x: p1L.x + (p2L.x - p1L.x) * lv.v, y: p1L.y + (p2L.y - p1L.y) * lv.v };
+          const lb = { x: p1R.x + (p2R.x - p1R.x) * lv.v, y: p1R.y + (p2R.y - p1R.y) * lv.v };
+          L.push(seg(la, lb, true, { color: oneCol || lv.color }));
+        });
         break;
       }
       case 'fibret': {
-        const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x);
-        FIB.forEach((r) => {
-          const y = b.y + (a.y - b.y) * r, price = o.pts[1].p + (o.pts[0].p - o.pts[1].p) * r;
-          L.push({ ...seg({ x: x1, y }, { x: x2, y }), r });
-          T.push({ x: x1 - 3, y: y - 2, s: `${(r * 100).toFixed(1)}%  ${price.toFixed(E.prec)}`, align: 'left', r });
+        const xMin = Math.min(a.x, b.x), xMax = Math.max(a.x, b.x);
+        const x1 = st.extendLeft ? 0 : xMin, x2 = st.extendRight ? W : Math.max(xMin + 2, xMax);
+        const rev = !!st.reverse;
+        const p0 = rev ? o.pts[1].p : o.pts[0].p, p1 = rev ? o.pts[0].p : o.pts[1].p;
+        const oneCol = st.oneColor && st.color ? st.color : null;
+        const hAlign = st.labelAlign || 'left', vAlign = st.labelValign || 'top', fs = st.fontSize || 11;
+        const active = getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v));
+        const ptsY = [];
+        active.forEach((lv) => {
+          const price = p1 + (p0 - p1) * lv.v, y = E.Y(price);
+          if (y === null) return;
+          const lc = oneCol || lv.color;
+          ptsY.push({ v: lv.v, y, c: lc });
+          L.push({ ...seg({ x: x1, y }, { x: x2, y }, false, { color: lc }), r: lv.v });
+          const txt = fmtLevelTxt(st, lv.v, price, E.prec);
+          if (txt) {
+            const tx = hAlign === 'center' ? (x1 + x2) / 2 : hAlign === 'right' ? x2 - 4 : x1 + 4;
+            const ty = vAlign === 'middle' ? y + 3 : vAlign === 'bottom' ? y + fs + 1 : y - 3;
+            T.push({ x: tx, y: ty, s: txt, align: hAlign, color: lc, fontSize: fs });
+          }
         });
-        L.push(seg(a, b, true));
+        if (st.showBg !== false && ptsY.length >= 2) {
+          ptsY.sort((u, w) => u.v - w.v);
+          for (let i = 1; i < ptsY.length; i++) {
+            F.push({ pts: [{ x: x1, y: ptsY[i - 1].y }, { x: x2, y: ptsY[i - 1].y }, { x: x2, y: ptsY[i].y }, { x: x1, y: ptsY[i].y }], color: ptsY[i].c });
+          }
+        }
+        if (st.showTrend !== false) L.push(seg(a, b, true));
         break;
       }
       case 'fibext': {
-        const ab = o.pts[1].p - o.pts[0].p;
-        [0, 0.618, 1, 1.618, 2.618].forEach((r) => {
-          const price = o.pts[2].p + ab * r, y = E.Y(price); if (y === null) return;
-          L.push({ ...seg({ x: c.x, y }, { x: W, y }), r });
-          T.push({ x: c.x + 3, y: y - 2, s: `${(r * 100).toFixed(1)}%  ${price.toFixed(E.prec)}`, align: 'left', r });
+        const ab = (st.reverse ? -1 : 1) * (o.pts[1].p - o.pts[0].p);
+        const span = Math.max(90, Math.abs(b.x - a.x));
+        const extR = st.extendRight !== false;
+        const x1 = st.extendLeft ? 0 : c.x, x2 = extR ? W : c.x + span;
+        const oneCol = st.oneColor && st.color ? st.color : null;
+        const hAlign = st.labelAlign || 'left', vAlign = st.labelValign || 'top', fs = st.fontSize || 11;
+        const active = getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v));
+        const ptsY = [];
+        active.forEach((lv) => {
+          const price = o.pts[2].p + ab * lv.v, y = E.Y(price);
+          if (y === null) return;
+          const lc = oneCol || lv.color;
+          ptsY.push({ v: lv.v, y, c: lc });
+          L.push({ ...seg({ x: x1, y }, { x: x2, y }, false, { color: lc }), r: lv.v });
+          const txt = fmtLevelTxt(st, lv.v, price, E.prec);
+          if (txt) {
+            const tx = hAlign === 'center' ? (x1 + x2) / 2 : hAlign === 'right' ? x2 - 4 : x1 + 4;
+            const ty = vAlign === 'middle' ? y + 3 : vAlign === 'bottom' ? y + fs + 1 : y - 3;
+            T.push({ x: tx, y: ty, s: txt, align: hAlign, color: lc, fontSize: fs });
+          }
         });
-        L.push(seg(a, b, true), seg(b, c, true));
+        if (st.showBg !== false && ptsY.length >= 2) {
+          ptsY.sort((u, w) => u.v - w.v);
+          for (let i = 1; i < ptsY.length; i++) {
+            F.push({ pts: [{ x: x1, y: ptsY[i - 1].y }, { x: x2, y: ptsY[i - 1].y }, { x: x2, y: ptsY[i].y }, { x: x1, y: ptsY[i].y }], color: ptsY[i].c });
+          }
+        }
+        if (st.showTrend !== false) L.push(seg(a, b, true), seg(b, c, true));
         break;
       }
-      case 'fibfan':
-        L.push(seg(a, b, true));
-        [0.382, 0.5, 0.618].forEach((r) => {
-          const t = { x: b.x, y: a.y + (b.y - a.y) * r };
-          L.push({ ...seg(a, far(a, t, W, H)), r });
-          T.push({ x: b.x + 3, y: t.y - 2, s: (r * 100).toFixed(1) + '%', align: 'left', r });
+      case 'fibfan': {
+        if (st.showTrend !== false) L.push(seg(a, b, true));
+        const oneCol = st.oneColor && st.color ? st.color : null, fs = st.fontSize || 11;
+        const active = getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v)).sort((u, w) => u.v - w.v);
+        const rays = [];
+        active.forEach((lv) => {
+          const t = { x: b.x, y: a.y + (b.y - a.y) * lv.v };
+          const pFrom = st.extendLeft ? far(t, a, W, H) : a;
+          const pTo = far(a, t, W, H);
+          const lc = oneCol || lv.color;
+          rays.push({ pTo, c: lc });
+          L.push({ ...seg(pFrom, pTo, false, { color: lc }), r: lv.v });
+          if (st.showLevels !== false) {
+            const txt = fmtLevelTxt({ ...st, showPrices: false }, lv.v, null, E.prec);
+            if (txt) T.push({ x: b.x + 4, y: t.y - 2, s: txt, align: 'left', color: lc, fontSize: fs });
+          }
         });
+        if (st.showBg !== false && rays.length >= 2) {
+          for (let i = 1; i < rays.length; i++) {
+            F.push({ pts: [a, rays[i - 1].pTo, rays[i].pTo], color: rays[i].c });
+          }
+        }
         break;
+      }
       case 'fibtime': {
-        const dx = b.x - a.x; L.push(seg(a, b, true));
-        [0, 1, 2, 3, 5, 8, 13, 21, 34].forEach((f) => {
-          const x = a.x + dx * f; if (x < -50 || x > W + 50) return;
-          L.push(seg({ x, y: 0 }, { x, y: H }));
-          T.push({ x: x + 2, y: 12, s: String(f), align: 'left' });
+        const dx = b.x - a.x;
+        if (st.showTrend !== false) L.push(seg(a, b, true));
+        const oneCol = st.oneColor && st.color ? st.color : null, fs = st.fontSize || 11;
+        const vAlign = st.labelValign || 'top';
+        const ty = vAlign === 'middle' ? H / 2 : vAlign === 'bottom' ? H - 8 : 14;
+        const active = getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v)).sort((u, w) => u.v - w.v);
+        const xs = [];
+        active.forEach((lv) => {
+          const x = a.x + dx * lv.v;
+          if (x < -80 || x > W + 80) return;
+          const lc = oneCol || lv.color;
+          xs.push({ x, c: lc });
+          L.push(seg({ x, y: 0 }, { x, y: H }, false, { color: lc }));
+          if (st.showLevels !== false) T.push({ x: x + 3, y: ty, s: String(Number(lv.v.toFixed(3))), align: 'left', color: lc, fontSize: fs });
         });
+        if (st.showBg !== false && xs.length >= 2) {
+          for (let i = 1; i < xs.length; i++) {
+            F.push({ pts: [{ x: xs[i - 1].x, y: 0 }, { x: xs[i].x, y: 0 }, { x: xs[i].x, y: H }, { x: xs[i - 1].x, y: H }], color: xs[i].c });
+          }
+        }
         break;
       }
       case 'pitchfork': {
         const m = { x: (b.x + c.x) / 2, y: (b.y + c.y) / 2 }, dx = m.x - a.x, dy = m.y - a.y, k = (W + H) * 3 / (Math.hypot(dx, dy) || 1);
-        L.push(seg(a, { x: a.x + dx * k, y: a.y + dy * k }), seg(b, { x: b.x + dx * k, y: b.y + dy * k }), seg(c, { x: c.x + dx * k, y: c.y + dy * k }), seg(b, c, true));
+        const medL = st.extendLeft ? { x: a.x - dx * k, y: a.y - dy * k } : a, medR = { x: a.x + dx * k, y: a.y + dy * k };
+        L.push(seg(medL, medR));
+        if (st.showTrend !== false) L.push(seg(b, c, true));
+        const oneCol = st.oneColor && st.color ? st.color : null;
+        const active = getLevels(o).filter((lv) => lv.on && Number.isFinite(lv.v)).sort((u, w) => u.v - w.v);
+        let prevUp = [medL, medR], prevDn = [medL, medR];
+        active.forEach((lv) => {
+          const r = lv.v, lc = oneCol || lv.color;
+          const up0 = { x: m.x + (b.x - m.x) * r, y: m.y + (b.y - m.y) * r };
+          const dn0 = { x: m.x + (c.x - m.x) * r, y: m.y + (c.y - m.y) * r };
+          const upL = st.extendLeft ? { x: up0.x - dx * k, y: up0.y - dy * k } : up0, upR = { x: up0.x + dx * k, y: up0.y + dy * k };
+          const dnL = st.extendLeft ? { x: dn0.x - dx * k, y: dn0.y - dy * k } : dn0, dnR = { x: dn0.x + dx * k, y: dn0.y + dy * k };
+          L.push(seg(upL, upR, false, { color: lc }), seg(dnL, dnR, false, { color: lc }));
+          if (st.showBg !== false) {
+            F.push({ pts: [prevUp[0], prevUp[1], upR, upL], color: lc });
+            F.push({ pts: [prevDn[0], prevDn[1], dnR, dnL], color: lc });
+          }
+          prevUp = [upL, upR]; prevDn = [dnL, dnR];
+        });
         break;
       }
       case 'text': {
@@ -399,7 +647,7 @@
         const alpha = st.fillAlpha !== undefined ? st.fillAlpha : 0.14;
         const baseDash = st.dash === 'dashed' ? [7, 5] : st.dash === 'dotted' ? [2, 3] : [];
         for (const f of g.F) {
-          ctx.fillStyle = f.fill || (col + Math.round(Math.min(1, Math.max(0, alpha)) * 255).toString(16).padStart(2, '0'));
+          ctx.fillStyle = f.fill || hexRgba(f.color || col, alpha);
           ctx.beginPath(); f.pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y))); ctx.closePath(); ctx.fill();
         }
         for (const l of g.L) {
@@ -410,20 +658,22 @@
         }
         ctx.setLineDash([]);
         for (const t of g.T) {
+          const fs = t.fontSize || 11;
+          ctx.font = `${fs}px sans-serif`;
           ctx.textAlign = t.align;
           const tc = t.color || col;
           if (t.tag) { const tw = ctx.measureText(t.s).width + 8; ctx.fillStyle = tc; ctx.fillRect(t.x - 2, t.y - 12, tw, 16); ctx.fillStyle = '#fff'; ctx.fillText(t.s, t.x + 2, t.y); continue; }
           if (t.pill) {
-            ctx.font = 'bold 11px sans-serif';
+            ctx.font = `bold ${fs}px sans-serif`;
             const tw = ctx.measureText(t.s).width + 12, bh = 18;
             const bx = t.align === 'right' ? t.x - tw + 6 : t.align === 'left' ? t.x - 6 : t.x - tw / 2;
             ctx.fillStyle = tc;
             ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx, t.y - bh + 4, tw, bh, 4) : ctx.rect(bx, t.y - bh + 4, tw, bh); ctx.fill();
-            ctx.fillStyle = '#fff'; ctx.fillText(t.s, t.x, t.y); ctx.font = '11px sans-serif'; continue;
+            ctx.fillStyle = '#fff'; ctx.fillText(t.s, t.x, t.y); continue;
           }
           ctx.fillStyle = tc;
           if (t.big) ctx.font = '13px sans-serif';
-          ctx.fillText(t.s, t.x, t.y); ctx.font = '11px sans-serif';
+          ctx.fillText(t.s, t.x, t.y);
         }
         if (isSel) {
           ctx.fillStyle = dark ? '#0e1117' : '#fff'; ctx.strokeStyle = st.locked ? '#ff9800' : '#2962ff'; ctx.lineWidth = 2;
@@ -435,7 +685,9 @@
     previewObj() {
       const cr = this.creating, need = NEED[cr.type], h = this.hover || cr.pts[cr.pts.length - 1], pts = cr.pts.slice();
       while (pts.length < need) pts.push({ t: h.t, p: h.p });
-      return { id: -1, type: cr.type, pts, style: { color: this.hooks.defColor() } };
+      const st = getToolDefault(cr.type);
+      if (!st.color) st.color = this.hooks.defColor();
+      return { id: -1, type: cr.type, pts, style: st };
     }
 
     hit(e) {
@@ -482,7 +734,7 @@
     }
     finish() {
       const cr = this.creating; this.creating = null;
-      const o = { id: Date.now() + Math.floor(Math.random() * 1000), type: cr.type, pts: cr.pts, style: { color: null, width: 1 } };
+      const o = { id: Date.now() + Math.floor(Math.random() * 1000), type: cr.type, pts: cr.pts, style: getToolDefault(cr.type) };
       if (cr.type === 'text' || cr.type === 'callout') {
         const s = prompt(cr.type === 'callout' ? 'Текст выноски' : 'Текст', cr.type === 'callout' ? 'Заметка' : '');
         if (!s) { if (!this.hooks.stay || !this.hooks.stay()) this.hooks.toolDone(); return; }
@@ -577,5 +829,9 @@
     save() { persist(this.key); this.hooks.onSel(this); }
   }
 
-  window.PMTDraw = { Drawings, NEED, NAMES, DEF_COLOR, colorOf, geom, SERVICE };
+  window.PMTDraw = {
+    Drawings, NEED, NAMES, DEF_COLOR, LEVEL_TOOLS, DEFAULT_LEVELS,
+    colorOf, defaultLevels, defaultStyle, getLevels, getToolDefault, saveToolDefault, resetToolDefault, syncDefaults,
+    geom, SERVICE,
+  };
 })();

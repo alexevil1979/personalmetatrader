@@ -21,7 +21,7 @@
     category: 'linear', theme: 'dark', tz: 'UTC', layout: '1',
     syncOpts: { symbol: false, tf: false, crosshair: false, range: false },
     splits: {}, layoutName: '', favInds: [], favTools: DEF_FAV_TOOLS.slice(), chartOpts: { ...DEF_CHART_OPTS },
-    watch: {}, watchLists: {}, watchFlags: {}, showWatch: true, showInfo: true, showLegend: true, panes: [],
+    watch: {}, watchLists: {}, watchFlags: {}, drawDefaults: {}, showWatch: true, showInfo: true, showLegend: true, panes: [],
   };
   const normLayout = (v) => (v === 2 || v === '2' ? '2v' : LAYOUT_LABELS[String(v)] ? String(v) : '1');
   function applyStatePatch(src) {
@@ -40,6 +40,8 @@
     if (!state.watch || typeof state.watch !== 'object') state.watch = {};
     if (!state.watchLists || typeof state.watchLists !== 'object') state.watchLists = {};
     if (!state.watchFlags || typeof state.watchFlags !== 'object') state.watchFlags = {};
+    if (!state.drawDefaults || typeof state.drawDefaults !== 'object') state.drawDefaults = {};
+    if (window.PMTDraw && PMTDraw.syncDefaults && Object.keys(state.drawDefaults).length) PMTDraw.syncDefaults(state.drawDefaults);
     if (!Array.isArray(state.panes)) state.panes = [];
   }
   const save = () => store.set('state', { ...state, panes: panes.map((p) => p.cfg) });
@@ -2208,58 +2210,250 @@
     $('#objWidth').value = st.width || 1;
     $('#objDash').value = st.dash || 'solid';
     $('#objAlpha').value = Math.round((st.fillAlpha !== undefined ? st.fillAlpha : 0.14) * 100);
-    $('#objAlpha').classList.toggle('hidden', !['rect', 'ellipse', 'channel', 'callout', 'pricerange', 'daterange'].includes(o.type));
+    $('#objAlpha').classList.toggle('hidden', !['rect', 'ellipse', 'channel', 'callout', 'pricerange', 'daterange', 'fibret', 'fibext', 'fibfan', 'fibtime', 'pitchfork'].includes(o.type));
     $('#objLock').textContent = locked ? '🔒' : '🔓';
     $('#objProps').classList.toggle('hidden', isSvc);
     $('#objLock').classList.toggle('hidden', isSvc);
     $('#objClone').classList.toggle('hidden', isSvc);
     $('#objColor').disabled = $('#objWidth').disabled = $('#objDash').disabled = $('#objAlpha').disabled = locked || isSvc;
   }
-  let dpTarget = null, dpWired = false;
+  let dpTarget = null, dpWired = false, dpTab = 'style', dpTimer = null;
+  const toDtInput = (sec) => {
+    const d = new Date((sec || 0) * 1000), p2 = (x) => String(x).padStart(2, '0'), loc = state.tz === 'local';
+    const y = loc ? d.getFullYear() : d.getUTCFullYear(), m = p2((loc ? d.getMonth() : d.getUTCMonth()) + 1), dd = p2(loc ? d.getDate() : d.getUTCDate());
+    const hh = p2(loc ? d.getHours() : d.getUTCHours()), mm = p2(loc ? d.getMinutes() : d.getUTCMinutes());
+    return `${y}-${m}-${dd}T${hh}:${mm}`;
+  };
+  const fromDtInput = (val) => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(String(val || ''));
+    if (!m) return null;
+    const ms = state.tz === 'local'
+      ? new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0).getTime()
+      : Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0);
+    return Number.isFinite(ms) ? Math.floor(ms / 1000) : null;
+  };
+  function renderDpStyle(obj) {
+    const host = $('#dpPanStyle'), st = obj.style || {}, isLvl = PMTDraw.LEVEL_TOOLS.includes(obj.type);
+    const dashOpts = [['solid', 'Сплошная'], ['dashed', 'Пунктир'], ['dotted', 'Точки']].map(([v, l]) => `<option value="${v}"${(st.dash || 'solid') === v ? ' selected' : ''}>${l}</option>`).join('');
+    const alphaPct = Math.round((st.fillAlpha !== undefined ? st.fillAlpha : (isLvl ? 0.12 : 0.14)) * 100);
+    if (!isLvl) {
+      const hasFill = ['rect', 'ellipse', 'callout', 'pricerange', 'daterange', 'longpos', 'shortpos'].includes(obj.type);
+      const hasExtL = ['trend', 'ray', 'extline', 'infoline'].includes(obj.type);
+      const hasExtR = ['trend', 'hray', 'extline', 'infoline'].includes(obj.type);
+      host.innerHTML =
+        `<div class="dp-sec">Основные параметры</div>`
+        + `<div class="dp-row"><span>Цвет / Толщина / Линия</span><div class="dp-inline"><input type="color" id="dpColor" value="${esc(PMTDraw.colorOf(obj))}"><input type="number" id="dpWidth" min="1" max="6" value="${st.width || 1}"><select id="dpDash">${dashOpts}</select></div></div>`
+        + (hasFill ? `<div class="dp-row"><span>Заливка</span><div class="dp-inline"><input type="range" id="dpAlpha" min="0" max="60" step="5" value="${alphaPct}"><span class="dp-range-val" id="dpAlphaV">${alphaPct}%</span></div></div>` : '')
+        + `<div class="dp-row"><span>Текст / подпись</span><div class="dp-inline" style="flex:1;justify-content:flex-end"><input type="text" id="dpText" style="width:100%;max-width:260px" value="${esc(st.text || '')}" placeholder="необязательно"></div></div>`
+        + ((hasExtL || hasExtR) ? `<div class="dp-row"><div class="dp-inline">${hasExtL ? `<label class="chk"><input type="checkbox" id="dpExtL"${st.extendLeft ? ' checked' : ''}> Продлить влево</label>` : ''}${hasExtR ? `<label class="chk"><input type="checkbox" id="dpExtR"${st.extendRight ? ' checked' : ''}> Продлить вправо</label>` : ''}</div></div>` : '');
+      return;
+    }
+    const levels = PMTDraw.getLevels(obj);
+    const hasRev = obj.type === 'fibret' || obj.type === 'fibext';
+    const hasExtR = obj.type === 'fibret' || obj.type === 'fibext' || obj.type === 'channel';
+    const hasLabels = obj.type !== 'channel' && obj.type !== 'pitchfork';
+    const hasPrices = obj.type === 'fibret' || obj.type === 'fibext';
+    const hasHalign = obj.type === 'fibret' || obj.type === 'fibext';
+    const hasValign = obj.type === 'fibret' || obj.type === 'fibext' || obj.type === 'fibtime';
+    const fmtOpts = [['values', 'Значения'], ['percent', 'Проценты']].map(([v, l]) => `<option value="${v}"${(st.levelFormat || 'values') === v ? ' selected' : ''}>${l}</option>`).join('');
+    const hOpts = [['left', 'Слева'], ['center', 'По центру'], ['right', 'Справа']].map(([v, l]) => `<option value="${v}"${(st.labelAlign || 'left') === v ? ' selected' : ''}>${l}</option>`).join('');
+    const vOpts = [['top', 'Сверху'], ['middle', 'По линии'], ['bottom', 'Снизу']].map(([v, l]) => `<option value="${v}"${(st.labelValign || 'top') === v ? ' selected' : ''}>${l}</option>`).join('');
+    const fsOpts = [10, 11, 12, 14].map((v) => `<option value="${v}"${(st.fontSize || 11) === v ? ' selected' : ''}>${v}px</option>`).join('');
+    host.innerHTML =
+      `<div class="dp-sec">Линия тренда и стиль</div>`
+      + `<div class="dp-row"><label class="chk"><input type="checkbox" id="dpShowTrend"${st.showTrend !== false ? ' checked' : ''}> Опорная линия / тренд</label><div class="dp-inline"><input type="number" id="dpWidth" min="1" max="6" value="${st.width || 1}" title="Толщина"><select id="dpDash">${dashOpts}</select></div></div>`
+      + `<div class="dp-sec">Уровни</div>`
+      + `<div class="dp-lv-head"><span style="color:var(--mut);font-size:11px">Вкл / Значение / Цвет</span><div class="dp-lv-acts"><button type="button" id="dpAddLv">+ Уровень</button><button type="button" id="dpAllLv">Все</button><button type="button" id="dpNoneLv">Снять</button></div></div>`
+      + `<div class="dp-lv-grid" id="dpLvGrid">${levels.map((lv, idx) =>
+        `<div class="dp-lv-item" data-lv-idx="${idx}"><input type="checkbox" data-lv-on${lv.on ? ' checked' : ''}><input type="number" step="any" data-lv-val value="${lv.v}"><input type="color" data-lv-col value="${esc(lv.color)}"><button type="button" class="dp-lv-del" data-lv-del title="Удалить">✕</button></div>`
+      ).join('')}</div>`
+      + `<div class="dp-sec">Оформление и границы</div>`
+      + `<div class="dp-row"><label class="chk"><input type="checkbox" id="dpOneCol"${st.oneColor ? ' checked' : ''}> Один цвет для всех уровней</label><div class="dp-inline"><input type="color" id="dpColor" value="${esc(PMTDraw.colorOf(obj))}"></div></div>`
+      + `<div class="dp-row"><label class="chk"><input type="checkbox" id="dpShowBg"${st.showBg !== false ? ' checked' : ''}> Фон между уровнями</label><div class="dp-inline"><input type="range" id="dpAlpha" min="0" max="60" step="5" value="${alphaPct}"><span class="dp-range-val" id="dpAlphaV">${alphaPct}%</span></div></div>`
+      + `<div class="dp-row"><div class="dp-inline"><label class="chk"><input type="checkbox" id="dpExtL"${st.extendLeft ? ' checked' : ''}> Продлить влево</label>${hasExtR ? `<label class="chk"><input type="checkbox" id="dpExtR"${(obj.type === 'fibext' ? st.extendRight !== false : !!st.extendRight) ? ' checked' : ''}> Продлить вправо</label>` : ''}${hasRev ? `<label class="chk"><input type="checkbox" id="dpReverse"${st.reverse ? ' checked' : ''}> Перевернуть</label>` : ''}</div></div>`
+      + (hasLabels ? `<div class="dp-sec">Подписи уровней</div>`
+        + `<div class="dp-row"><div class="dp-inline"><label class="chk"><input type="checkbox" id="dpShowLevels"${st.showLevels !== false ? ' checked' : ''}> Уровни</label>${hasPrices ? `<label class="chk"><input type="checkbox" id="dpShowPrices"${st.showPrices !== false ? ' checked' : ''}> Цены</label>` : ''}</div><div class="dp-inline"><select id="dpLvFmt">${fmtOpts}</select><select id="dpFontSz">${fsOpts}</select></div></div>`
+        + ((hasHalign || hasValign) ? `<div class="dp-row"><span>Позиция текста</span><div class="dp-inline">${hasHalign ? `<select id="dpAlign">${hOpts}</select>` : ''}${hasValign ? `<select id="dpValign">${vOpts}</select>` : ''}</div></div>` : '')
+      : '');
+  }
+  function renderDpCoords(pane, obj) {
+    const host = $('#dpPanCoords'), st = obj.style || {}, prec = pane.precision();
+    const labels = (obj.type === 'longpos' || obj.type === 'shortpos') ? ['Вход', 'Цель (TP)', 'Стоп (SL)'] : obj.pts.map((_, idx) => `Точка ${idx + 1}`);
+    const canSwap = (obj.type === 'fibret' || obj.type === 'fibext') && obj.pts.length >= 2;
+    host.innerHTML =
+      `<div class="dp-sec">Точки привязки (Цена / Время ${state.tz === 'local' ? 'лок.' : 'UTC'})</div>`
+      + obj.pts.map((pt, idx) =>
+        `<div class="dp-coord-row"><span>${labels[idx] || ('Точка ' + (idx + 1))}</span><input type="number" step="any" data-dpp="${idx}" value="${pt.p.toFixed(prec)}"><input type="datetime-local" data-dpt="${idx}" value="${toDtInput(pt.t)}"></div>`
+      ).join('')
+      + (canSwap ? `<div class="dp-row"><span></span><button type="button" id="dpSwapPts" class="btnsec" style="padding:4px 10px;font-size:11px">⇅ Поменять точки 1 ↔ 2</button></div>` : '')
+      + `<div class="dp-sec">Состояние</div>`
+      + `<div class="dp-row"><div class="dp-inline"><label class="chk"><input type="checkbox" id="dpLock"${st.locked ? ' checked' : ''}> Заблокировать на графике</label><label class="chk"><input type="checkbox" id="dpHide"${st.hidden ? ' checked' : ''}> Скрыть объект</label></div></div>`;
+  }
+  function applyDpForm(pane, obj) {
+    const s = obj.style || (obj.style = {});
+    const isLvl = PMTDraw.LEVEL_TOOLS.includes(obj.type);
+    const val = (sel) => { const el = $(sel); return el ? el.value : null; };
+    const chk = (sel) => { const el = $(sel); return el ? el.checked : null; };
+    if (val('#dpColor') !== null) s.color = val('#dpColor');
+    if (val('#dpWidth') !== null) s.width = Math.min(6, Math.max(1, +val('#dpWidth') || 1));
+    if (val('#dpDash') !== null) s.dash = val('#dpDash');
+    if (val('#dpAlpha') !== null) {
+      s.fillAlpha = Math.max(0, Math.min(0.6, (+val('#dpAlpha') || 0) / 100));
+      const av = $('#dpAlphaV'); if (av) av.textContent = Math.round(s.fillAlpha * 100) + '%';
+    }
+    if (val('#dpText') !== null) s.text = val('#dpText');
+    if (chk('#dpExtL') !== null) s.extendLeft = chk('#dpExtL');
+    if (chk('#dpExtR') !== null) s.extendRight = chk('#dpExtR');
+    if (isLvl) {
+      if (chk('#dpShowTrend') !== null) s.showTrend = chk('#dpShowTrend');
+      if (chk('#dpOneCol') !== null) s.oneColor = chk('#dpOneCol');
+      if (chk('#dpShowBg') !== null) s.showBg = chk('#dpShowBg');
+      if (chk('#dpReverse') !== null) s.reverse = chk('#dpReverse');
+      if (chk('#dpShowLevels') !== null) s.showLevels = chk('#dpShowLevels');
+      if (chk('#dpShowPrices') !== null) s.showPrices = chk('#dpShowPrices');
+      if (val('#dpLvFmt') !== null) s.levelFormat = val('#dpLvFmt');
+      if (val('#dpAlign') !== null) s.labelAlign = val('#dpAlign');
+      if (val('#dpValign') !== null) s.labelValign = val('#dpValign');
+      if (val('#dpFontSz') !== null) s.fontSize = +val('#dpFontSz') || 11;
+      const rows = document.querySelectorAll('#dpLvGrid .dp-lv-item');
+      if (rows.length || $('#dpLvGrid')) {
+        s.levels = Array.from(rows).map((row) => ({
+          on: !!row.querySelector('[data-lv-on]')?.checked,
+          v: parseFloat(row.querySelector('[data-lv-val]')?.value),
+          color: row.querySelector('[data-lv-col]')?.value || '#787b86',
+        })).filter((lv) => Number.isFinite(lv.v));
+      }
+    }
+    if (chk('#dpLock') !== null) s.locked = chk('#dpLock');
+    if (chk('#dpHide') !== null) s.hidden = chk('#dpHide');
+    $('#drawPropsDlg').querySelectorAll('[data-dpp]').forEach((inp) => {
+      const pv = parseFloat(inp.value);
+      if (Number.isFinite(pv) && obj.pts[+inp.dataset.dpp]) obj.pts[+inp.dataset.dpp].p = pv;
+    });
+    $('#drawPropsDlg').querySelectorAll('[data-dpt]').forEach((inp) => {
+      const tv = fromDtInput(inp.value);
+      if (tv !== null && obj.pts[+inp.dataset.dpt]) obj.pts[+inp.dataset.dpt].t = tv;
+    });
+    pane.dw.request();
+    updateObjBar();
+  }
+  function closeDrawingProps(commit) {
+    clearTimeout(dpTimer); dpTimer = null;
+    const dlg = $('#drawPropsDlg');
+    if (!dpTarget) { dlg.classList.add('hidden'); return; }
+    const { p: pane, o: obj, snap } = dpTarget;
+    if (commit) {
+      applyDpForm(pane, obj);
+      const editedStyle = JSON.parse(JSON.stringify(obj.style || {}));
+      const editedPts = JSON.parse(JSON.stringify(obj.pts || []));
+      obj.style = JSON.parse(JSON.stringify(snap.style));
+      obj.pts = JSON.parse(JSON.stringify(snap.pts));
+      pane.dw.snapshot();
+      obj.style = editedStyle;
+      obj.pts = editedPts;
+      pane.dw.save(); pane.dw.request();
+      updateObjBar(); renderObjTree();
+      PMTUx.toast('Свойства объекта обновлены', 'ok');
+    } else if (dpTarget.dirty) {
+      obj.style = JSON.parse(JSON.stringify(snap.style));
+      obj.pts = JSON.parse(JSON.stringify(snap.pts));
+      pane.dw.request();
+      updateObjBar(); renderObjTree();
+    }
+    dpTarget = null;
+    dlg.classList.add('hidden');
+  }
+  function setDpTab(t) {
+    dpTab = t === 'coords' ? 'coords' : 'style';
+    document.querySelectorAll('#dpTabs button').forEach((b) => b.classList.toggle('on', b.dataset.dpt === dpTab));
+    $('#dpPanStyle').classList.toggle('hidden', dpTab !== 'style');
+    $('#dpPanCoords').classList.toggle('hidden', dpTab !== 'coords');
+  }
   function openDrawingProps(p, o) {
     if (!p || !o || o.id < 0) return;
-    dpTarget = { p, o };
-    const dlg = $('#drawPropsDlg'), st = o.style || {}, prec = p.precision();
+    if (dpTarget && !$('#drawPropsDlg').classList.contains('hidden')) closeDrawingProps(false);
+    dpTarget = {
+      p, o, dirty: false,
+      snap: { style: JSON.parse(JSON.stringify(o.style || {})), pts: JSON.parse(JSON.stringify(o.pts || [])) },
+    };
+    const dlg = $('#drawPropsDlg');
     $('#dpTitle').textContent = 'Свойства: ' + (PMTDraw.NAMES[o.type] || o.type);
-    $('#dpColor').value = PMTDraw.colorOf(o);
-    $('#dpWidth').value = st.width || 1;
-    $('#dpDash').value = st.dash || 'solid';
-    $('#dpAlpha').value = Math.round((st.fillAlpha !== undefined ? st.fillAlpha : 0.14) * 100);
-    $('#dpText').value = st.text || '';
-    $('#dpExtL').checked = !!st.extendLeft;
-    $('#dpExtR').checked = !!st.extendRight;
-    $('#dpLock').checked = !!st.locked;
-    const labels = (o.type === 'longpos' || o.type === 'shortpos') ? ['Вход', 'Цель (TP)', 'Стоп (SL)'] : o.pts.map((_, idx) => `Цена ${idx + 1}`);
-    $('#dpCoords').innerHTML = o.pts.map((pt, idx) =>
-      `<label class="setlab">${labels[idx] || ('Точка ' + (idx + 1))} <input type="number" step="any" data-dpp="${idx}" value="${pt.p.toFixed(prec)}"></label>`
-    ).join('');
+    renderDpStyle(o);
+    renderDpCoords(p, o);
+    setDpTab('style');
     if (!dpWired) {
       dpWired = true;
-      const close = () => dlg.classList.add('hidden');
-      $('#dpClose').onclick = $('#dpCancel').onclick = close;
-      dlg.onmousedown = (e) => { if (e.target === dlg) close(); };
-      $('#dpSave').onclick = () => {
+      $('#dpClose').onclick = $('#dpCancel').onclick = () => closeDrawingProps(false);
+      $('#dpSave').onclick = () => closeDrawingProps(true);
+      dlg.onmousedown = (e) => { if (e.target === dlg) closeDrawingProps(false); };
+      $('#dpTabs').onclick = (e) => { const b = e.target.closest('button[data-dpt]'); if (b) setDpTab(b.dataset.dpt); };
+      const previewDp = (imm) => {
+        if (!dpTarget) return;
+        dpTarget.dirty = true;
+        clearTimeout(dpTimer);
+        if (imm) applyDpForm(dpTarget.p, dpTarget.o);
+        else dpTimer = setTimeout(() => { dpTimer = null; if (dpTarget) applyDpForm(dpTarget.p, dpTarget.o); }, 90);
+      };
+      dlg.addEventListener('input', (e) => {
+        if (!e.target.matches('input, select') || !dpTarget) return;
+        const imm = e.target.type === 'color' || e.target.type === 'range' || e.target.type === 'checkbox';
+        previewDp(imm);
+      });
+      dlg.addEventListener('change', (e) => {
+        if (e.target.matches('input, select') && dpTarget) previewDp(true);
+      });
+      $('#dpPanStyle').onclick = (e) => {
         if (!dpTarget) return;
         const { p: pane, o: obj } = dpTarget;
-        pane.dw.snapshot();
-        const s = obj.style || (obj.style = {});
-        s.color = $('#dpColor').value;
-        s.width = Math.min(6, Math.max(1, +$('#dpWidth').value || 1));
-        s.dash = $('#dpDash').value;
-        s.fillAlpha = Math.max(0, Math.min(0.6, (+$('#dpAlpha').value || 0) / 100));
-        s.text = $('#dpText').value;
-        s.extendLeft = $('#dpExtL').checked;
-        s.extendRight = $('#dpExtR').checked;
-        s.locked = $('#dpLock').checked;
-        dlg.querySelectorAll('[data-dpp]').forEach((inp) => {
-          const val = parseFloat(inp.value);
-          if (Number.isFinite(val) && obj.pts[+inp.dataset.dpp]) obj.pts[+inp.dataset.dpp].p = val;
-        });
-        pane.dw.save(); pane.dw.request();
-        updateObjBar(); renderObjTree();
-        close();
-        PMTUx.toast('Свойства объекта обновлены', 'ok');
+        if (e.target.id === 'dpAddLv') {
+          applyDpForm(pane, obj);
+          const list = PMTDraw.getLevels(obj);
+          const lastV = list.length ? list[list.length - 1].v : 1;
+          list.push({ on: true, v: +(lastV + 0.5).toFixed(3), color: '#2962ff' });
+          obj.style = obj.style || {}; obj.style.levels = list;
+          dpTarget.dirty = true;
+          renderDpStyle(obj); pane.dw.request();
+          const lastInp = $('#dpLvGrid .dp-lv-item:last-child [data-lv-val]');
+          if (lastInp) { lastInp.focus(); lastInp.select(); }
+        } else if (e.target.id === 'dpAllLv' || e.target.id === 'dpNoneLv') {
+          const on = e.target.id === 'dpAllLv';
+          document.querySelectorAll('#dpLvGrid [data-lv-on]').forEach((cb) => { cb.checked = on; });
+          dpTarget.dirty = true; applyDpForm(pane, obj);
+        } else if (e.target.closest('[data-lv-del]')) {
+          const row = e.target.closest('.dp-lv-item'); if (!row) return;
+          row.remove();
+          dpTarget.dirty = true; applyDpForm(pane, obj);
+        }
       };
+      $('#dpPanCoords').onclick = (e) => {
+        if (!dpTarget || e.target.id !== 'dpSwapPts') return;
+        const { p: pane, o: obj } = dpTarget;
+        applyDpForm(pane, obj);
+        if (obj.pts.length >= 2) { const tmp = obj.pts[0]; obj.pts[0] = obj.pts[1]; obj.pts[1] = tmp; }
+        dpTarget.dirty = true;
+        renderDpCoords(pane, obj); pane.dw.request();
+      };
+      $('#dpReset').onclick = () => {
+        if (!dpTarget) return;
+        const { p: pane, o: obj } = dpTarget;
+        const def = PMTDraw.defaultStyle(obj.type);
+        if (obj.style && obj.style.text) def.text = obj.style.text;
+        if (obj.style && obj.style.locked) def.locked = true;
+        obj.style = def;
+        dpTarget.dirty = true;
+        renderDpStyle(obj); renderDpCoords(pane, obj); pane.dw.request(); updateObjBar();
+      };
+      $('#dpSaveDef').onclick = () => {
+        if (!dpTarget) return;
+        const { p: pane, o: obj } = dpTarget;
+        applyDpForm(pane, obj);
+        state.drawDefaults = PMTDraw.saveToolDefault(obj.type, obj.style);
+        save();
+        PMTUx.toast(`Шаблон «${PMTDraw.NAMES[obj.type] || obj.type}» сохранён по умолчанию`, 'ok');
+      };
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && !dlg.classList.contains('hidden')) closeDrawingProps(false);
+      });
     }
     dlg.classList.remove('hidden');
   }
@@ -2297,7 +2491,11 @@
       if (!e.target.closest('.pt-grp')) document.querySelectorAll('.pt-pop').forEach((m) => m.classList.add('hidden'));
     });
     const mutStyle = (fn) => { const p = panes[active], o = p.dw.selected(); if (!o || (o.style && o.style.locked)) return; p.dw.snapshot(); fn(o.style = o.style || {}); p.dw.save(); p.dw.request(); };
-    $('#objColor').oninput = (e) => mutStyle((st) => { st.color = e.target.value; });
+    $('#objColor').oninput = (e) => mutStyle((st) => {
+      const o = panes[active] && panes[active].dw.selected();
+      st.color = e.target.value;
+      if (o && PMTDraw.LEVEL_TOOLS.includes(o.type)) st.oneColor = true;
+    });
     $('#objWidth').onchange = (e) => mutStyle((st) => { st.width = Math.min(6, Math.max(1, +e.target.value || 1)); });
     $('#objDash').onchange = (e) => mutStyle((st) => { st.dash = e.target.value; });
     $('#objAlpha').oninput = (e) => mutStyle((st) => { st.fillAlpha = (+e.target.value || 0) / 100; });
