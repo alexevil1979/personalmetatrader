@@ -12,7 +12,7 @@
     step_v1: {
       scriptName: 'Step Pullback v1 (Лимитка + Динам. TP)',
       cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
-      inputs: { stepPts: 450, tpOverPct: 0.2, ddTrigPct: 20, startDir: 'Long', showLevels: true },
+      inputs: { stepPts: 1500, tpOverPct: 0.2, ddTrigPct: 20, startDir: 'Long', skipAfterSl: 1, rearmOnVirtSl: false, showLevels: true },
     },
     m1_v5: {
       scriptName: 'M1 V5: Гибрид (V1+V2+V3)',

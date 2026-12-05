@@ -1,10 +1,14 @@
 //@version=5
 strategy("Step Pullback v1 (Лимитка + Динам. TP)", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
 
-stepPts = input.float(450.0, "Шаг отката (пункты)", minval=1.0, step=10.0, group="Основные")
+stepPts = input.float(1500.0, "Шаг отката (пункты)", minval=1.0, step=50.0, group="Основные")
 tpOverPct = input.float(0.2, "Перехай/перелой для TP (%)", minval=0.0, maxval=5.0, step=0.05, group="Основные")
 ddTrigPct = input.float(20.0, "Просадка для сдвига TP (% от SL)", minval=0.0, maxval=95.0, step=5.0, group="Основные")
 startDir = input.string("Long", "Стартовое направление", options=["Long", "Short"], group="Основные")
+
+skipAfterSl = input.int(1, "Пропускать сделок после SL (0 = выкл)", minval=0, maxval=5, group="Пропуск после SL")
+rearmOnVirtSl = input.bool(false, "Продлевать пропуск, если пропущенная тоже в SL", group="Пропуск после SL")
+
 showLevels = input.bool(true, "Показывать уровни H/L, Limit, TP, SL", group="Визуализация")
 
 var int mode = 1
@@ -23,11 +27,43 @@ var float pendSl = na
 var float pendTp = na
 var float pendR = na
 
+// Virtual ("ghost") skipped trade tracker
+var int vSkip = 0
+var bool vArmed = false
+var int vPendDir = 0
+var float vPendEntry = na
+var float vPendSl = na
+var float vPendTp = na
+var float vPendR = na
+var bool vInPos = false
+var int vDir = 0
+var float vEntry = na
+var float vSl = na
+var float vTp = na
+var float vR = na
+var float vExt = na
+
+checkSeg(float a, float b, int d, float slPx, float tpPx) =>
+    float lo = math.min(a, b)
+    float hi = math.max(a, b)
+    int res = 0
+    if d > 0
+        if b < a and slPx >= lo and slPx <= hi
+            res := -1
+        else if b > a and tpPx >= lo and tpPx <= hi
+            res := 1
+    else
+        if b > a and slPx >= lo and slPx <= hi
+            res := -1
+        else if b < a and tpPx >= lo and tpPx <= hi
+            res := 1
+    res
+
 if bar_index == 0
     mode := startDir == "Short" ? -1 : 1
     refExt := mode == 1 ? high : low
 
-// 1. Handle trade close first (before checking open position / placing new limit)
+// 1. Handle real trade close first
 if strategy.closedtrades > prevClosed
     float exitPx = strategy.closedtrades.exit_price(strategy.closedtrades - 1)
     float slRef = inPos ? curSl : pendSl
@@ -44,11 +80,116 @@ if strategy.closedtrades > prevClosed
         mode := -dirRef
         strategy.cancel_all()
         refExt := mode == 1 ? math.max(exitPx, high) : math.min(exitPx, low)
+        if skipAfterSl > 0
+            vSkip := skipAfterSl
+            vArmed := false
+            vInPos := false
     else
         refExt := mode == 1 ? math.max(exitPx, high) : math.min(exitPx, low)
     prevClosed := strategy.closedtrades
 
-// 2. Manage open position (track drawdown & dynamically move TP while keeping SL fixed)
+// 2. Process virtual skipped trade(s) when vSkip > 0 and no real position
+if strategy.position_size == 0 and vSkip > 0
+    strategy.cancel_all()
+    if vArmed and not vInPos
+        if vPendDir == 1 and low <= vPendEntry
+            float vFill = math.min(open, vPendEntry)
+            vInPos := true
+            vDir := 1
+            vEntry := vFill
+            vSl := vPendSl
+            vTp := vPendTp
+            vR := vPendR
+            vExt := math.min(vFill, low)
+            vArmed := false
+        else if vPendDir == -1 and high >= vPendEntry
+            float vFill = math.max(open, vPendEntry)
+            vInPos := true
+            vDir := -1
+            vEntry := vFill
+            vSl := vPendSl
+            vTp := vPendTp
+            vR := vPendR
+            vExt := math.max(vFill, high)
+            vArmed := false
+
+    if vInPos
+        int vHit = 0
+        float vExitPx = na
+        if (vDir > 0 and open <= vSl) or (vDir < 0 and open >= vSl)
+            vHit := -1
+            vExitPx := open
+        else if (vDir > 0 and open >= vTp) or (vDir < 0 and open <= vTp)
+            vHit := 1
+            vExitPx := open
+        else
+            float p1 = (high - open) < (open - low) ? high : low
+            float p2 = (high - open) < (open - low) ? low : high
+            int s1 = checkSeg(open, p1, vDir, vSl, vTp)
+            if s1 != 0
+                vHit := s1
+                vExitPx := s1 == -1 ? vSl : vTp
+            else
+                int s2 = checkSeg(p1, p2, vDir, vSl, vTp)
+                if s2 != 0
+                    vHit := s2
+                    vExitPx := s2 == -1 ? vSl : vTp
+                else
+                    int s3 = checkSeg(p2, close, vDir, vSl, vTp)
+                    if s3 != 0
+                        vHit := s3
+                        vExitPx := s3 == -1 ? vSl : vTp
+
+        if vHit != 0
+            vInPos := false
+            vArmed := false
+            if vHit == -1
+                mode := -vDir
+                refExt := mode == 1 ? math.max(vExitPx, high) : math.min(vExitPx, low)
+                vSkip := rearmOnVirtSl ? skipAfterSl : math.max(0, vSkip - 1)
+            else
+                refExt := mode == 1 ? math.max(vExitPx, high) : math.min(vExitPx, low)
+                vSkip := math.max(0, vSkip - 1)
+        else
+            vExt := vDir > 0 ? math.min(vExt, low) : math.max(vExt, high)
+            if vDir > 0 and vEntry - vExt > vR * (ddTrigPct / 100.0)
+                vTp := math.min(vTp, vExt + vR)
+            else if vDir < 0 and vExt - vEntry > vR * (ddTrigPct / 100.0)
+                vTp := math.max(vTp, vExt - vR)
+
+    if not vInPos and vSkip > 0
+        if mode == 1
+            refExt := na(refExt) ? high : math.max(refExt, high)
+            if refExt - stepPts >= close
+                refExt := high
+            float ve = refExt - stepPts
+            float vt = refExt * (1.0 + tpOverPct / 100.0)
+            float vr = vt - ve
+            float vs = ve - vr
+            if ve > 0.0 and vs > 0.0 and vr > 0.0 and ve < close
+                vArmed := true
+                vPendDir := 1
+                vPendEntry := ve
+                vPendTp := vt
+                vPendSl := vs
+                vPendR := vr
+        else
+            refExt := na(refExt) ? low : math.min(refExt, low)
+            if refExt + stepPts <= close
+                refExt := low
+            float ve = refExt + stepPts
+            float vt = refExt * (1.0 - tpOverPct / 100.0)
+            float vr = ve - vt
+            float vs = ve + vr
+            if vt > 0.0 and vr > 0.0 and ve > close
+                vArmed := true
+                vPendDir := -1
+                vPendEntry := ve
+                vPendTp := vt
+                vPendSl := vs
+                vPendR := vr
+
+// 3. Manage real open position or place real limit order when vSkip == 0
 if strategy.position_size != 0
     if not inPos
         inPos := true
@@ -68,15 +209,17 @@ if strategy.position_size != 0
         if extSinceEntry - curEntry > curR * (ddTrigPct / 100.0)
             curTp := math.max(curTp, extSinceEntry - curR)
         strategy.exit("ExitS", "Short", stop=curSl, limit=curTp, comment_loss="SL", comment_profit="TP")
-else
+else if vSkip == 0
     inPos := false
     if mode == 1
         refExt := na(refExt) ? high : math.max(refExt, high)
+        if refExt - stepPts >= close
+            refExt := high
         float entryPx = refExt - stepPts
         float tpPx = refExt * (1.0 + tpOverPct / 100.0)
         float rDist = tpPx - entryPx
         float slPx = entryPx - rDist
-        if entryPx > 0.0 and slPx > 0.0 and rDist > 0.0
+        if entryPx > 0.0 and slPx > 0.0 and rDist > 0.0 and entryPx < close
             pendDir := 1
             pendEntry := entryPx
             pendSl := slPx
@@ -87,11 +230,13 @@ else
             strategy.exit("ExitL", "Long", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
     else
         refExt := na(refExt) ? low : math.min(refExt, low)
+        if refExt + stepPts <= close
+            refExt := low
         float entryPx = refExt + stepPts
         float tpPx = refExt * (1.0 - tpOverPct / 100.0)
         float rDist = entryPx - tpPx
         float slPx = entryPx + rDist
-        if tpPx > 0.0 and rDist > 0.0
+        if tpPx > 0.0 and rDist > 0.0 and entryPx > close
             pendDir := -1
             pendEntry := entryPx
             pendSl := slPx
@@ -101,7 +246,9 @@ else
             strategy.entry("Short", strategy.short, limit=entryPx, comment="Sell Lmt")
             strategy.exit("ExitS", "Short", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
 
-plot(showLevels and not inPos ? refExt : na, "H/L база", color=mode == 1 ? color.blue : color.orange, linewidth=1)
-plot(showLevels and not inPos ? pendEntry : na, "Лимитка входа", color=color.yellow, linewidth=1)
+plot(showLevels and not inPos and not vInPos ? refExt : na, "H/L база", color=mode == 1 ? color.blue : color.orange, linewidth=1)
+plot(showLevels and not inPos and vSkip == 0 ? pendEntry : na, "Лимитка входа", color=color.yellow, linewidth=1)
 plot(showLevels and inPos ? curTp : na, "Активный TP", color=color.green, linewidth=2)
 plot(showLevels and inPos ? curSl : na, "Стоп SL", color=color.red, linewidth=2)
+plot(showLevels and vInPos ? vTp : na, "Пропуск (вирт. TP)", color=color.gray, linewidth=1)
+plot(showLevels and vInPos ? vSl : na, "Пропуск (вирт. SL)", color=color.gray, linewidth=1)
