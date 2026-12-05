@@ -1,0 +1,375 @@
+//@version=5
+strategy("Nadaraya-Watson Envelope v2 (PRO)", overlay=true, pyramiding=3, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055, max_bars_back=500)
+
+// ==========================================
+// ПРЕСЕТЫ V2 PRO (ПРОВЕРЕНО НА BTC / ETH / SOL)
+// ==========================================
+preset = input.string("Баланс PRO (H1): Пир.2× (+50%@2.5R/5R) + АнтиМарт ×1.5 (Риск 4% ≤5x)", "Готовый пресет", options=[
+  "Ручной (параметры ниже)",
+  "Баланс PRO (H1): Пир.2× (+50%@2.5R/5R) + АнтиМарт ×1.5 (Риск 4% ≤5x)",
+  "Снайпер PRO (H1): Пир.+75%@3R + Пропуск 1 SL + АнтиМарт ×1.5 (Риск 4% ≤5.5x)",
+  "Турбо PRO (H1): Пир.2× (+75%@3R/6R) + Пропуск 1 SL + Анти ×1.5 (Риск 5% ≤6x)",
+  "Турбо Мульти (H1): Пир.2× (+50%@2.5R/5R) + АнтиМарт ×1.5 (Риск 5% ≤6x)",
+  "Сейф PRO (H1): Пир.+50%@3R + Пропуск 1 SL + Анти ×1.25 (Риск 3% ≤4.5x)",
+  "Альт-Универсал PRO (H1): h=16 · D1 EMA50 · Пир.+75%@3R + Анти ×1.5 (Риск 4% ≤5.5x)"
+], group="Пресет")
+
+// ==========================================
+// КАНАЛ NADARAYA-WATSON (NON-REPAINTING)
+// ==========================================
+hBw = input.float(12.0, "Bandwidth (h)", minval=1.0, maxval=100.0, step=1.0, group="Nadaraya-Watson (без перерисовки)")
+mult = input.float(3.0, "Множитель ширины (mult)", minval=0.5, maxval=10.0, step=0.25, group="Nadaraya-Watson (без перерисовки)")
+maeLen = input.int(499, "Окно расчёта MAE (баров)", minval=50, maxval=499, group="Nadaraya-Watson (без перерисовки)")
+srcIn = input.string("close", "Источник цены", options=["close", "open", "high", "low", "hl2", "hlc3", "ohlc4"], group="Nadaraya-Watson (без перерисовки)")
+
+// ==========================================
+// МАКРО-ФИЛЬТРЫ И СИГНАЛЫ
+// ==========================================
+emaLen = input.int(200, "EMA фильтр на графике (0 = выкл)", minval=0, maxval=1000, step=10, group="Фильтры тренда")
+d1EmaLen = input.int(50, "D1 EMA макро-фильтр (0 = выкл)", minval=0, maxval=300, step=5, group="Фильтры тренда")
+atrLen = input.int(14, "Период ATR", minval=2, maxval=100, group="Фильтры тренда")
+slAtr = input.float(3.5, "Базовый SL (× ATR)", minval=0.5, maxval=20.0, step=0.5, group="Фильтры тренда")
+reverseOnOpp = input.bool(true, "Переворот по обратному сигналу", group="Фильтры тренда")
+
+// ==========================================
+// УПРАВЛЕНИЕ КАПИТАЛОМ
+// ==========================================
+riskPct = input.float(4.0, "Риск на сделку (% депозита, 0 = 1x)", minval=0.0, maxval=25.0, step=0.5, group="Управление капиталом")
+maxLev = input.float(3.5, "Макс. плечо 1-й ноги", minval=1.0, maxval=20.0, step=0.5, group="Управление капиталом")
+winMult = input.float(1.5, "Анти-Мартингейл: множитель после +", minval=1.0, maxval=3.0, step=0.05, group="Управление капиталом")
+winMaxSteps = input.int(2, "Анти-Мартингейл: макс. шагов", minval=1, maxval=5, group="Управление капиталом")
+skipAfterSl = input.int(0, "Пропускать сделок после SL (0 = выкл)", minval=0, maxval=5, group="Управление капиталом")
+
+// ==========================================
+// ПИРАМИДИНГ ПО ТРЕНДУ
+// ==========================================
+pyr1R = input.float(2.5, "Пирамидинг: 1-я доливка (+R, 0 = выкл)", minval=0.0, maxval=15.0, step=0.5, group="Пирамидинг по тренду")
+pyr2R = input.float(5.0, "Пирамидинг: 2-я доливка (+R, 0 = выкл)", minval=0.0, maxval=20.0, step=0.5, group="Пирамидинг по тренду")
+pyrPct = input.float(50.0, "Размер каждой доливки (% от 1-й ноги)", minval=10.0, maxval=150.0, step=5.0, group="Пирамидинг по тренду")
+pyrMaxLev = input.float(5.0, "Макс. суммарное плечо с доливками", minval=1.0, maxval=20.0, step=0.5, group="Пирамидинг по тренду")
+pyrSlMode = input.string("В БУ 1-й ноги", "Защита SL при доливке", options=["В БУ 1-й ноги", "Фиксация +1R", "В общий БУ", "Не двигать"], group="Пирамидинг по тренду")
+
+// ==========================================
+// ДОП. ЗАЩИТА И ЧАСТИЧНЫЙ TP1 (ДЛЯ РУЧНОЙ НАСТРОЙКИ)
+// ==========================================
+beR = input.float(0.0, "Отдельный перенос в БУ (+R, 0 = выкл)", minval=0.0, maxval=15.0, step=0.5, group="Защита и частичный TP1")
+tp1R = input.float(0.0, "Частичный TP1 (+R, 0 = выкл)", minval=0.0, maxval=20.0, step=0.5, group="Защита и частичный TP1")
+tp1Pct = input.float(25.0, "Частичный TP1 (% позиции)", minval=5.0, maxval=90.0, step=5.0, group="Защита и частичный TP1")
+tp1MoveBe = input.bool(false, "Переносить SL 1-й ноги в БУ после TP1", group="Защита и частичный TP1")
+
+showBands = input.bool(true, "Показывать границы NWE и среднюю", group="Визуализация")
+showEma = input.bool(true, "Показывать EMA200 и D1 EMA", group="Визуализация")
+showLevels = input.bool(true, "Показывать SL ног и уровни доливок", group="Визуализация")
+showSignals = input.bool(true, "Показывать стрелки сигналов", group="Визуализация")
+
+// ==========================================
+// РАСПАКОВКА ПРЕСЕТОВ
+// ==========================================
+bool isBal  = preset == "Баланс PRO (H1): Пир.2× (+50%@2.5R/5R) + АнтиМарт ×1.5 (Риск 4% ≤5x)"
+bool isSnp  = preset == "Снайпер PRO (H1): Пир.+75%@3R + Пропуск 1 SL + АнтиМарт ×1.5 (Риск 4% ≤5.5x)"
+bool isTrb  = preset == "Турбо PRO (H1): Пир.2× (+75%@3R/6R) + Пропуск 1 SL + Анти ×1.5 (Риск 5% ≤6x)"
+bool isTrbM = preset == "Турбо Мульти (H1): Пир.2× (+50%@2.5R/5R) + АнтиМарт ×1.5 (Риск 5% ≤6x)"
+bool isSafe = preset == "Сейф PRO (H1): Пир.+50%@3R + Пропуск 1 SL + Анти ×1.25 (Риск 3% ≤4.5x)"
+bool isAlt  = preset == "Альт-Универсал PRO (H1): h=16 · D1 EMA50 · Пир.+75%@3R + Анти ×1.5 (Риск 4% ≤5.5x)"
+bool anyP   = isBal or isSnp or isTrb or isTrbM or isSafe or isAlt
+
+float effH        = isAlt ? 16.0 : anyP ? 12.0 : hBw
+float effMult     = anyP ? 3.0 : mult
+int effMaeLen     = anyP ? 499 : maeLen
+string effSrc     = anyP ? "close" : srcIn
+int effEmaLen     = isAlt ? 0 : anyP ? 200 : emaLen
+int effD1EmaLen   = anyP ? 50 : d1EmaLen
+int effAtrLen     = anyP ? 14 : atrLen
+float effSlAtr    = isAlt ? 3.0 : anyP ? 3.5 : slAtr
+bool effRevOpp    = anyP ? true : reverseOnOpp
+
+float effRisk     = (isTrb or isTrbM) ? 5.0 : isSafe ? 3.0 : anyP ? 4.0 : riskPct
+float effMaxLev   = (isSnp or isTrb or isTrbM) ? 4.0 : isSafe ? 3.0 : anyP ? 3.5 : maxLev
+float effWinMult  = isSafe ? 1.25 : anyP ? 1.5 : winMult
+int effWinMax     = anyP ? 2 : winMaxSteps
+int effSkip       = (isSnp or isTrb or isSafe) ? 1 : anyP ? 0 : skipAfterSl
+
+float effPyr1R    = (isSnp or isSafe or isAlt) ? 3.0 : (isTrb) ? 3.0 : anyP ? 2.5 : pyr1R
+float effPyr2R    = (isBal or isTrbM) ? 5.0 : isTrb ? 6.0 : anyP ? 0.0 : pyr2R
+float effPyrPct   = (isSnp or isTrb or isAlt) ? 75.0 : anyP ? 50.0 : pyrPct
+float effPyrMaxL  = (isTrb or isTrbM) ? 6.0 : (isSnp or isAlt) ? 5.5 : isSafe ? 4.5 : anyP ? 5.0 : pyrMaxLev
+string effPyrSl   = anyP ? "В БУ 1-й ноги" : pyrSlMode
+
+float effBeR      = anyP ? 0.0 : beR
+float effTp1R     = anyP ? 0.0 : tp1R
+float effTp1Pct   = anyP ? 0.0 : tp1Pct
+bool effTp1Be     = anyP ? false : tp1MoveBe
+
+// ==========================================
+// КАУЗАЛЬНЫЙ РАСЧЁТ NADARAYA-WATSON (NON-REPAINTING)
+// ==========================================
+float srcVal = effSrc == "open" ? open : effSrc == "high" ? high : effSrc == "low" ? low : effSrc == "hl2" ? hl2 : effSrc == "hlc3" ? hlc3 : effSrc == "ohlc4" ? ohlc4 : close
+
+int win = math.min(499, math.max(20, int(math.ceil(effH * 4.5))))
+var coefs = array.new_float(0)
+var float den = 0.0
+if barstate.isfirst
+    for i = 0 to win
+        float w = math.exp(-(math.pow(i, 2) / (2.0 * effH * effH)))
+        array.push(coefs, w)
+        den += w
+
+float out = na
+if bar_index >= win and den > 0.0
+    float sum = 0.0
+    for i = 0 to win
+        sum += srcVal[i] * array.get(coefs, i)
+    out := sum / den
+
+float mae = ta.sma(math.abs(srcVal - out), effMaeLen) * effMult
+float upper = out + mae
+float lower = out - mae
+
+// ==========================================
+// ATR, EMA200 И D1 EMA50 МАКРО-ФИЛЬТР
+// ==========================================
+float atrVal = ta.atr(effAtrLen)
+float emaVal = effEmaLen > 0 ? ta.ema(close, effEmaLen) : na
+
+[d1Close, d1Time] = request.security(syminfo.tickerid, "D", [close, time], lookahead=barmerge.lookahead_off)
+var float d1Ema = na
+var int prevD1Time = na
+if not na(d1Close) and (na(prevD1Time) or d1Time != prevD1Time)
+    prevD1Time := d1Time
+    float kd = 2.0 / (math.max(1, effD1EmaLen) + 1.0)
+    d1Ema := na(d1Ema) ? d1Close : (d1Ema + kd * (d1Close - d1Ema))
+
+// ==========================================
+// СИГНАЛЫ ПРОБОЯ КОНВЕРТА И МАКРО-ФИЛЬТР
+// ==========================================
+bool boUp = ta.crossover(close, upper)
+bool boDn = ta.crossunder(close, lower)
+int sig = boUp and not boDn ? 1 : boDn and not boUp ? -1 : 0
+
+bool emaOk = effEmaLen == 0 or na(emaVal) or (sig > 0 ? close > emaVal : close < emaVal)
+bool d1Ok = effD1EmaLen == 0 or na(d1Ema) or (sig > 0 ? close > d1Ema : close < d1Ema)
+bool sigOk = sig != 0 and emaOk and d1Ok
+
+// ==========================================
+// МНОГОСТУПЕНЧАТОЕ УПРАВЛЕНИЕ ПОЗИЦИЕЙ
+// ==========================================
+var int prevClosed = 0
+var int prevOpenCnt = 0
+var float tradeNetSum = 0.0
+var int winStreak = 0
+var int skipLeft = 0
+
+var bool inPos = false
+var int posDir = 0
+var float origEntry = na
+var float origQty = 0.0
+var float origR = na
+var float curAtr = na
+var float pendAtr = na
+var int pyrStage = 0
+var bool beDone = false
+var bool tp1Done = false
+var float bestPx = na
+var float sl0 = na
+var float sl1 = na
+var float sl2 = na
+
+bool closedNow = strategy.closedtrades > prevClosed
+if closedNow
+    for k = prevClosed to strategy.closedtrades - 1
+        tradeNetSum += strategy.closedtrades.profit(k)
+    prevClosed := strategy.closedtrades
+
+int curDir = strategy.position_size > 0 ? 1 : strategy.position_size < 0 ? -1 : 0
+
+// Завершение предыдущей сделки (при полном закрытии или при перевороте направления)
+if inPos and (curDir == 0 or curDir != posDir)
+    winStreak := tradeNetSum >= 0.0 ? math.min(effWinMax, winStreak + 1) : 0
+    if tradeNetSum < 0.0 and effSkip > 0
+        skipLeft := effSkip
+    inPos := false
+    posDir := 0
+    origEntry := na
+    origQty := 0.0
+    origR := na
+    curAtr := na
+    pyrStage := 0
+    beDone := false
+    tp1Done := false
+    bestPx := na
+    sl0 := na
+    sl1 := na
+    sl2 := na
+    tradeNetSum := 0.0
+    prevOpenCnt := 0
+    strategy.cancel("Pyr1L")
+    strategy.cancel("Pyr1S")
+    strategy.cancel("Pyr2L")
+    strategy.cancel("Pyr2S")
+    strategy.cancel("TP1L")
+    strategy.cancel("TP1S")
+
+float pyrTrigPx = na
+
+if curDir != 0
+    if not inPos
+        inPos := true
+        posDir := curDir
+        origEntry := strategy.opentrades.entry_price(0)
+        origQty := math.abs(strategy.opentrades.size(0))
+        curAtr := na(pendAtr) ? atrVal : pendAtr
+        origR := effSlAtr * curAtr
+        sl0 := posDir > 0 ? origEntry - origR : origEntry + origR
+        sl1 := na
+        sl2 := na
+        pyrStage := 0
+        beDone := false
+        tp1Done := false
+        bestPx := origEntry
+        prevOpenCnt := strategy.opentrades
+
+    // Детект сработавшей доливки (увеличение числа открытых ног)
+    if strategy.opentrades > prevOpenCnt
+        int newIdx = strategy.opentrades - 1
+        float newEntry = strategy.opentrades.entry_price(newIdx)
+        float aNow = na(atrVal) ? curAtr : atrVal
+        if pyrStage == 0
+            pyrStage := 1
+            strategy.cancel("Pyr1L")
+            strategy.cancel("Pyr1S")
+            sl1 := not na(aNow) ? (posDir > 0 ? newEntry - effSlAtr * aNow : newEntry + effSlAtr * aNow) : sl0
+        else if pyrStage == 1
+            pyrStage := 2
+            strategy.cancel("Pyr2L")
+            strategy.cancel("Pyr2S")
+            sl2 := not na(aNow) ? (posDir > 0 ? newEntry - effSlAtr * aNow : newEntry + effSlAtr * aNow) : sl0
+
+        // Защитный перенос стопов при доливке
+        if effPyrSl == "В БУ 1-й ноги"
+            float be0 = posDir > 0 ? origEntry * 1.0012 : origEntry * 0.9988
+            sl0 := posDir > 0 ? math.max(sl0, be0) : math.min(sl0, be0)
+            if pyrStage >= 2 and not na(sl1)
+                sl1 := posDir > 0 ? math.max(sl1, be0) : math.min(sl1, be0)
+        else if effPyrSl == "Фиксация +1R" and not na(origR)
+            float lk1 = origEntry + posDir * origR
+            sl0 := posDir > 0 ? math.max(sl0, lk1) : math.min(sl0, lk1)
+            if pyrStage >= 2 and not na(sl1)
+                sl1 := posDir > 0 ? math.max(sl1, lk1) : math.min(sl1, lk1)
+        else if effPyrSl == "В общий БУ" and not na(strategy.position_avg_price)
+            float avgBe = posDir > 0 ? strategy.position_avg_price * 1.0012 : strategy.position_avg_price * 0.9988
+            sl0 := posDir > 0 ? math.max(sl0, avgBe) : math.min(sl0, avgBe)
+            if not na(sl1)
+                sl1 := posDir > 0 ? math.max(sl1, avgBe) : math.min(sl1, avgBe)
+            if not na(sl2)
+                sl2 := posDir > 0 ? math.max(sl2, avgBe) : math.min(sl2, avgBe)
+
+    prevOpenCnt := strategy.opentrades
+    bestPx := posDir > 0 ? math.max(bestPx, high) : math.min(bestPx, low)
+
+    // Детект сработавшего TP1
+    if closedNow and not tp1Done and effTp1R > 0.0
+        tp1Done := true
+        strategy.cancel("TP1L")
+        strategy.cancel("TP1S")
+        if effTp1Be
+            float be0 = posDir > 0 ? origEntry * 1.0012 : origEntry * 0.9988
+            sl0 := posDir > 0 ? math.max(sl0, be0) : math.min(sl0, be0)
+
+    // Отдельный безубыток 1-й ноги
+    if effBeR > 0.0 and not beDone and not na(origR) and origR > 0.0
+        float fav = posDir > 0 ? (bestPx - origEntry) / origR : (origEntry - bestPx) / origR
+        if fav >= effBeR
+            beDone := true
+            float be0 = posDir > 0 ? origEntry * 1.0012 : origEntry * 0.9988
+            sl0 := posDir > 0 ? math.max(sl0, be0) : math.min(sl0, be0)
+
+    // Частичный TP1
+    if effTp1R > 0.0 and effTp1Pct > 0.0 and not tp1Done and not na(origR) and origR > 0.0
+        float tp1Px = origEntry + posDir * effTp1R * origR
+        float tp1Q = math.min(origQty * (effTp1Pct / 100.0), origQty * 0.95)
+        if tp1Px > 0.0 and tp1Q > 0.000001
+            if posDir > 0
+                strategy.exit("TP1L", "Long", qty=tp1Q, limit=tp1Px, comment_profit="TP1")
+            else
+                strategy.exit("TP1S", "Short", qty=tp1Q, limit=tp1Px, comment_profit="TP1")
+
+    // Выставление стопов для каждой открытой ноги
+    if not na(sl0)
+        if posDir > 0
+            strategy.exit("ExitL", "Long", stop=sl0, comment_loss="SL")
+        else
+            strategy.exit("ExitS", "Short", stop=sl0, comment_loss="SL")
+    if pyrStage >= 1 and not na(sl1)
+        if posDir > 0
+            strategy.exit("ExitP1L", "Pyr1L", stop=sl1, comment_loss="SL P1")
+        else
+            strategy.exit("ExitP1S", "Pyr1S", stop=sl1, comment_loss="SL P1")
+    if pyrStage >= 2 and not na(sl2)
+        if posDir > 0
+            strategy.exit("ExitP2L", "Pyr2L", stop=sl2, comment_loss="SL P2")
+        else
+            strategy.exit("ExitP2S", "Pyr2S", stop=sl2, comment_loss="SL P2")
+
+    // Размещение следующей стоп-заявки пирамидинга
+    float nextTrigR = pyrStage == 0 and effPyr1R > 0.0 ? effPyr1R : (pyrStage == 1 and effPyr2R > 0.0 ? effPyr2R : 0.0)
+    if nextTrigR > 0.0 and not na(origR) and origR > 0.0 and strategy.equity > 0.0
+        float pPx = origEntry + posDir * nextTrigR * origR
+        if pPx > 0.0
+            pyrTrigPx := pPx
+            float curNotionalQ = math.abs(strategy.position_size)
+            float availQ = math.max(0.0, (strategy.equity * effPyrMaxL) / close - curNotionalQ)
+            float addQ = math.min(origQty * (effPyrPct / 100.0), availQ)
+            if addQ > 0.000001
+                string pId = (pyrStage == 0 ? "Pyr1" : "Pyr2") + (posDir > 0 ? "L" : "S")
+                if posDir > 0
+                    if pPx > close
+                        strategy.entry(pId, strategy.long, qty=addQ, stop=pPx, comment="Пир." + str.tostring(pyrStage + 1) + " +")
+                    else
+                        strategy.entry(pId, strategy.long, qty=addQ, comment="Пир." + str.tostring(pyrStage + 1) + " +")
+                else
+                    if pPx < close
+                        strategy.entry(pId, strategy.short, qty=addQ, stop=pPx, comment="Пир." + str.tostring(pyrStage + 1) + " +")
+                    else
+                        strategy.entry(pId, strategy.short, qty=addQ, comment="Пир." + str.tostring(pyrStage + 1) + " +")
+else
+    strategy.cancel_all()
+
+// ==========================================
+// ВХОД И ПЕРЕВОРОТ ПО МАКРО-СИГНАЛУ
+// ==========================================
+bool canReverse = effRevOpp and curDir != 0 and sig == -curDir
+bool canFlat = curDir == 0
+
+if sigOk and (canFlat or canReverse) and not na(atrVal) and atrVal > 0.0
+    if canFlat and skipLeft > 0
+        skipLeft -= 1
+    else
+        if canReverse
+            strategy.cancel_all()
+        float slDist = effSlAtr * atrVal
+        float slFrac = close > 0.0 ? slDist / close : 0.0
+        float rm = effWinMult > 1.0 and winStreak > 0 ? math.pow(effWinMult, math.min(winStreak, effWinMax)) : 1.0
+        float lev = effRisk > 0.0 and slFrac > 0.0 ? math.min(effMaxLev, (effRisk * rm / 100.0) / slFrac) : 1.0
+        float orderQty = strategy.equity > 0.0 ? (strategy.equity * lev) / close : na
+        if not na(orderQty) and orderQty > 0.0
+            pendAtr := atrVal
+            if sig > 0
+                strategy.entry("Long", strategy.long, qty=orderQty, comment="BO ▲")
+                strategy.exit("ExitL", "Long", stop=close - slDist, comment_loss="SL")
+            else
+                strategy.entry("Short", strategy.short, qty=orderQty, comment="BO ▼")
+                strategy.exit("ExitS", "Short", stop=close + slDist, comment_loss="SL")
+
+// ==========================================
+// ВИЗУАЛИЗАЦИЯ НА ГРАФИКЕ
+// ==========================================
+plot(showBands ? upper : na, "NWE Upper", color=#26a69a, linewidth=2)
+plot(showBands ? lower : na, "NWE Lower", color=#ef5350, linewidth=2)
+plot(showBands ? out : na, "NWE Средняя", color=#787b86, linewidth=1)
+plot(showEma and effEmaLen > 0 ? emaVal : na, "EMA200", color=#ff9800, linewidth=1)
+plot(showEma and effD1EmaLen > 0 ? d1Ema : na, "D1 EMA50", color=#ab47bc, linewidth=1)
+plot(showLevels and curDir != 0 ? sl0 : na, "SL 1-й ноги", color=#ef5350, linewidth=2)
+plot(showLevels and curDir != 0 and pyrStage >= 1 ? sl1 : na, "SL доливки 1", color=#ff7043, linewidth=1)
+plot(showLevels and curDir != 0 ? pyrTrigPx : na, "Уровень пирамидинга", color=#ff9800, linewidth=1)
+plotshape(showSignals and sigOk and sig == 1, "Вход ▲", shape.triangleup, location.belowbar, #26a69a)
+plotshape(showSignals and sigOk and sig == -1, "Вход ▼", shape.triangledown, location.abovebar, #ef5350)
