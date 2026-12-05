@@ -1,0 +1,107 @@
+//@version=5
+strategy("Step Pullback v1 (Лимитка + Динам. TP)", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
+
+stepPts = input.float(450.0, "Шаг отката (пункты)", minval=1.0, step=10.0, group="Основные")
+tpOverPct = input.float(0.2, "Перехай/перелой для TP (%)", minval=0.0, maxval=5.0, step=0.05, group="Основные")
+ddTrigPct = input.float(20.0, "Просадка для сдвига TP (% от SL)", minval=0.0, maxval=95.0, step=5.0, group="Основные")
+startDir = input.string("Long", "Стартовое направление", options=["Long", "Short"], group="Основные")
+showLevels = input.bool(true, "Показывать уровни H/L, Limit, TP, SL", group="Визуализация")
+
+var int mode = 1
+var float refExt = na
+var int prevClosed = 0
+var bool inPos = false
+var float curEntry = na
+var float curSl = na
+var float curTp = na
+var float curR = na
+var float extSinceEntry = na
+
+var int pendDir = 0
+var float pendEntry = na
+var float pendSl = na
+var float pendTp = na
+var float pendR = na
+
+if bar_index == 0
+    mode := startDir == "Short" ? -1 : 1
+    refExt := mode == 1 ? high : low
+
+// 1. Handle trade close first (before checking open position / placing new limit)
+if strategy.closedtrades > prevClosed
+    float exitPx = strategy.closedtrades.exit_price(strategy.closedtrades - 1)
+    float slRef = inPos ? curSl : pendSl
+    float tpRef = inPos ? curTp : pendTp
+    int dirRef = inPos ? mode : pendDir
+    bool hitSl = not na(slRef) and not na(tpRef) and math.abs(exitPx - slRef) <= math.abs(exitPx - tpRef)
+    inPos := false
+    curEntry := na
+    curSl := na
+    curTp := na
+    curR := na
+    extSinceEntry := na
+    if hitSl
+        mode := -dirRef
+        strategy.cancel_all()
+        refExt := mode == 1 ? math.max(exitPx, high) : math.min(exitPx, low)
+    else
+        refExt := mode == 1 ? math.max(exitPx, high) : math.min(exitPx, low)
+    prevClosed := strategy.closedtrades
+
+// 2. Manage open position (track drawdown & dynamically move TP while keeping SL fixed)
+if strategy.position_size != 0
+    if not inPos
+        inPos := true
+        curEntry := strategy.opentrades.entry_price(0)
+        curSl := pendSl
+        curTp := pendTp
+        curR := pendR
+        extSinceEntry := strategy.position_size > 0 ? math.min(curEntry, low) : math.max(curEntry, high)
+    else
+        extSinceEntry := strategy.position_size > 0 ? math.min(extSinceEntry, low) : math.max(extSinceEntry, high)
+
+    if strategy.position_size > 0
+        if curEntry - extSinceEntry > curR * (ddTrigPct / 100.0)
+            curTp := math.min(curTp, extSinceEntry + curR)
+        strategy.exit("ExitL", "Long", stop=curSl, limit=curTp, comment_loss="SL", comment_profit="TP")
+    else
+        if extSinceEntry - curEntry > curR * (ddTrigPct / 100.0)
+            curTp := math.max(curTp, extSinceEntry - curR)
+        strategy.exit("ExitS", "Short", stop=curSl, limit=curTp, comment_loss="SL", comment_profit="TP")
+else
+    inPos := false
+    if mode == 1
+        refExt := na(refExt) ? high : math.max(refExt, high)
+        float entryPx = refExt - stepPts
+        float tpPx = refExt * (1.0 + tpOverPct / 100.0)
+        float rDist = tpPx - entryPx
+        float slPx = entryPx - rDist
+        if entryPx > 0.0 and slPx > 0.0 and rDist > 0.0
+            pendDir := 1
+            pendEntry := entryPx
+            pendSl := slPx
+            pendTp := tpPx
+            pendR := rDist
+            strategy.cancel("Short")
+            strategy.entry("Long", strategy.long, limit=entryPx, comment="Buy Lmt")
+            strategy.exit("ExitL", "Long", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
+    else
+        refExt := na(refExt) ? low : math.min(refExt, low)
+        float entryPx = refExt + stepPts
+        float tpPx = refExt * (1.0 - tpOverPct / 100.0)
+        float rDist = entryPx - tpPx
+        float slPx = entryPx + rDist
+        if tpPx > 0.0 and rDist > 0.0
+            pendDir := -1
+            pendEntry := entryPx
+            pendSl := slPx
+            pendTp := tpPx
+            pendR := rDist
+            strategy.cancel("Long")
+            strategy.entry("Short", strategy.short, limit=entryPx, comment="Sell Lmt")
+            strategy.exit("ExitS", "Short", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
+
+plot(showLevels and not inPos ? refExt : na, "H/L база", color=mode == 1 ? color.blue : color.orange, linewidth=1)
+plot(showLevels and not inPos ? pendEntry : na, "Лимитка входа", color=color.yellow, linewidth=1)
+plot(showLevels and inPos ? curTp : na, "Активный TP", color=color.green, linewidth=2)
+plot(showLevels and inPos ? curSl : na, "Стоп SL", color=color.red, linewidth=2)
