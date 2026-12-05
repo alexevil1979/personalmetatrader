@@ -756,6 +756,13 @@
           const cfgBtn = e.target.closest('[data-sh-cfg]');
           if (cfgBtn) { openIndForUid(cfgBtn.dataset.shCfg); }
         });
+        this.stratHud.addEventListener('change', (e) => {
+          const sel = e.target.closest('[data-sh-depth]'); if (!sel) return;
+          const inst = this.cfg.indicators.find((x) => x.uid === sel.dataset.shDepth); if (!inst) return;
+          inst.depthByTf = inst.depthByTf || {};
+          inst.depthByTf[this.cfg.tf] = Number(sel.value);
+          save(); this.updateStratHud(); this.runMql(inst, false);
+        });
       }
       this.legend.addEventListener('click', (e) => {
         const i = panes.indexOf(this); if (i >= 0 && i !== active) setActive(i);
@@ -1162,12 +1169,13 @@
       if (!this.stratHud) return;
       const cards = [];
       if (!this.indHidden) {
-        const fmtDt = (sec, withTime = false) => {
+        const fmtDt = (sec, withTime = false, withYear = false) => {
           if (!sec) return '';
           const d = new Date(sec * 1000);
           const pad = (x) => String(x).padStart(2, '0');
           const loc = state.tz === 'local';
-          const dt = `${pad(loc ? d.getDate() : d.getUTCDate())}.${pad((loc ? d.getMonth() : d.getUTCMonth()) + 1)}`;
+          const yy = withYear ? '.' + String((loc ? d.getFullYear() : d.getUTCFullYear()) % 100).padStart(2, '0') : '';
+          const dt = `${pad(loc ? d.getDate() : d.getUTCDate())}.${pad((loc ? d.getMonth() : d.getUTCMonth()) + 1)}${yy}`;
           return withTime ? `${dt} ${pad(loc ? d.getHours() : d.getUTCHours())}:${pad(loc ? d.getMinutes() : d.getUTCMinutes())}` : dt;
         };
         const fmtUsd = (v, sign = false, dec = 2) => {
@@ -1181,7 +1189,8 @@
         };
         for (const inst of this.cfg.indicators) {
           if (inst.type !== 'mql' || inst.visible === false) continue;
-          const res = this.mqlSt(inst).res;
+          const st = this.mqlSt(inst);
+          const res = st.res;
           if (!res || !res.strategy || !res.strategy.metrics) continue;
           const m = res.strategy.metrics, net = Number(m.netProfit) || 0, netPct = Number(m.netProfitPct) || 0;
           const cls = net >= 0 ? 'up' : 'dn';
@@ -1221,8 +1230,20 @@
           const times = res.times || [];
           const spanSec = times.length >= 2 ? Math.max(0, times[times.length - 1] - times[0]) : 0;
           const spanDays = spanSec > 0 ? (spanSec / 86400).toFixed(1) + ' дн.' : '';
-          const spanStr = times.length >= 2 ? `${fmtDt(times[0], spanSec < 172800)} → ${fmtDt(times[times.length - 1], spanSec < 172800)}` : '';
+          const spanStr = times.length >= 2 ? `${fmtDt(times[0], spanSec < 172800, spanSec > 300 * 86400)} → ${fmtDt(times[times.length - 1], spanSec < 172800, spanSec > 300 * 86400)}` : '';
           const barsCnt = (res.bars || times.length || 0).toLocaleString('ru-RU');
+          let footLeft = '';
+          if (this.replay) {
+            footLeft = `<span>Период: ${spanDays ? spanDays + ' · ' : ''}${spanStr}</span>`;
+          } else {
+            const curDepth = this.mqlDepthDays(inst);
+            const depthOpts = this.mqlDepthOpts().opts
+              .map(([d, lbl]) => `<option value="${d}"${d === curDepth ? ' selected' : ''}>${esc(lbl)}</option>`)
+              .join('');
+            const depthSel = `<select class="sh-depth" data-sh-depth="${esc(inst.uid)}" title="Глубина расчёта стратегии на графике"${st.busy ? ' disabled' : ''}>${depthOpts}</select>`;
+            footLeft = `<span class="sh-f-l">${depthSel}${spanStr ? `<span>${spanStr}</span>` : ''}</span>`;
+          }
+          const footRight = `<span class="sh-f-r">${st.busy ? 'Расчёт…' : `${barsCnt} бар.`}</span>`;
           const cap = Number(m.initialCapital || 10000);
           const capStr = fmtUsd(cap, false, cap % 1 === 0 ? 0 : 2);
           const col = this.stratHudCollapsed;
@@ -1248,7 +1269,7 @@
               + `<div class="sh-cell"><span>Комиссия</span><b>${fmtUsd(m.commissionPaid || 0)}</b></div>`
               + `<div class="sh-cell"><span>Депозит</span><b>${capStr}</b></div>`
               + `</div>`
-              + `<div class="sh-foot"><span>Период: ${spanDays ? spanDays + ' · ' : ''}${spanStr}</span><span>${barsCnt} бар.</span></div>`
+              + `<div class="sh-foot">${footLeft}${footRight}</div>`
             ))
             + `</div>`
           );
@@ -1333,16 +1354,32 @@
 
     // ---------- MQL scripts ----------
     mqlSt(inst) { return (this.mql = this.mql || {})[inst.uid] || (this.mql[inst.uid] = {}); }
-    mqlAnchor() {
-      const cfg = { '1': [30, 45000], '3': [60, 30000], '5': [90, 30000], '15': [180, 20000], '30': [365, 20000], '60': [730, 20000] }[this.cfg.tf];
-      if (!cfg) return { startTime: null, limit: 20000 };
+    mqlDepthOpts(tf = this.cfg.tf) {
+      return {
+        '1': { def: 30, opts: [[7, '7д'], [14, '14д'], [30, '30д'], [60, '60д']] },
+        '3': { def: 60, opts: [[30, '30д'], [60, '60д'], [90, '90д'], [180, '180д']] },
+        '5': { def: 90, opts: [[30, '30д'], [90, '90д'], [180, '180д'], [300, '300д']] },
+        '15': { def: 180, opts: [[30, '30д'], [90, '90д'], [180, '180д'], [365, '1г'], [730, '2г'], [0, 'Макс']] },
+        '30': { def: 365, opts: [[90, '90д'], [180, '180д'], [365, '1г'], [730, '2г'], [1460, '4г'], [0, 'Макс']] },
+        '60': { def: 730, opts: [[180, '180д'], [365, '1г'], [730, '2г'], [1460, '4г'], [0, 'Всё']] }
+      }[tf] || { def: 0, opts: [[365, '1г'], [730, '2г'], [0, 'Всё']] };
+    }
+    mqlDepthDays(inst) {
+      const spec = this.mqlDepthOpts();
+      const raw = inst && inst.depthByTf && (this.cfg.tf in inst.depthByTf) ? Number(inst.depthByTf[this.cfg.tf]) : spec.def;
+      return spec.opts.some(([d]) => d === raw) ? raw : spec.def;
+    }
+    mqlAnchor(inst) {
+      const days = this.mqlDepthDays(inst);
+      if (!days) return { startTime: null, limit: 100000 };
       const todayUtc = Math.floor(Date.now() / 86400000) * 86400;
-      return { startTime: todayUtc - cfg[0] * 86400, limit: cfg[1] };
+      const estBars = Math.ceil((days * 86400) / Math.max(60, this.tfSec())) + 500;
+      return { startTime: todayUtc - days * 86400, limit: Math.max(2000, Math.min(100000, estBars)) };
     }
     mqlKey(inst) {
       const n = this.candles.length;
       if (this.replay) return ['R', this.cfg.category, this.cfg.symbol, this.cfg.tf, inst.scriptId, inst.version || 0, JSON.stringify(inst.params), n, n ? this.candles[0].time : 0, n ? this.candles[n - 1].time : 0].join('|');
-      const anc = this.mqlAnchor();
+      const anc = this.mqlAnchor(inst);
       return ['L', this.cfg.category, this.cfg.symbol, this.cfg.tf, inst.scriptId, inst.version || 0, JSON.stringify(inst.params), anc.startTime || 0, anc.limit, n ? this.candles[n - 1].time : 0].join('|');
     }
     async runMql(inst, force) {
@@ -1350,8 +1387,9 @@
       const throttleMs = (st.res && (st.res.bars || 0) > 5000) ? 20000 : 5000;
       if (st.busy || !this.candles.length || (!force && st.key === key) || (!this.replay && force && (this.loading || Date.now() - (st.at || 0) < throttleMs))) return;
       st.busy = true; st.at = Date.now();
+      if (st.res && st.res.strategy && this.main) this.updateStratHud();
       const tok = this.token, wasReplay = !!this.replay, lastT = this.candles[this.candles.length - 1].time;
-      const anc = wasReplay ? null : this.mqlAnchor();
+      const anc = wasReplay ? null : this.mqlAnchor(inst);
       const body = { id: inst.scriptId, category: this.cfg.category, symbol: this.cfg.symbol, tf: this.cfg.tf, inputs: inst.params, limit: wasReplay ? Math.max(1500, Math.min(100000, this.candles.length)) : anc.limit, version: inst.version };
       if (wasReplay) body.endTime = lastT;
       else if (anc.startTime) body.startTime = anc.startTime;
@@ -1378,6 +1416,7 @@
         st.err = e.message; if (!wasReplay) logConsole(inst.name, 'err', e.message); st.key = key;
       }
       st.busy = false;
+      if (this.main && st.res && st.res.strategy) this.updateStratHud();
       if (this.main && this.mqlKey(inst) !== key) this.runMql(inst, false);
     }
     mqlItem(inst, full, paneIdx, markers) {

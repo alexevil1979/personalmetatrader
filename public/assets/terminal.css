@@ -230,7 +230,12 @@ body.nolegend .pane .ohlc{display:none}
 .sh-cell b{font-size:11.5px;font-weight:700;color:var(--txt);white-space:nowrap}
 .sh-cell b small{font-weight:500;color:var(--mut);font-size:10px}
 .sh-cell b.up{color:var(--up)}.sh-cell b.dn{color:var(--dn)}
-.sh-foot{margin-top:6px;padding-top:4px;border-top:1px solid var(--line);font-size:10px;color:var(--mut);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.sh-foot{margin-top:6px;padding-top:4px;border-top:1px solid var(--line);font-size:10px;color:var(--mut);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.sh-f-l{display:inline-flex;align-items:center;gap:5px;flex-wrap:wrap}
+.sh-f-r{white-space:nowrap;font-variant-numeric:tabular-nums}
+.sh-depth{font-size:10px;line-height:1.1;padding:1px 4px;height:18px;border-radius:4px;background:var(--bg);color:var(--txt);border:1px solid var(--line);cursor:pointer;font-weight:600}
+.sh-depth:hover{border-color:var(--acc)}
+.sh-depth:disabled{opacity:.55;cursor:wait}
 .pane .cv{position:absolute;inset:0}
 .pane .cnt{position:absolute;top:0;right:0;z-index:8;background:#2a2e39;color:#fff;font-size:10px;font-weight:600;line-height:1.15;padding:3px 4px;border-bottom:1px solid rgba(255,255,255,.22);border-radius:0 0 2px 2px;pointer-events:none;text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums}
 .ctxmenu{position:fixed;z-index:60;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px;min-width:205px;box-shadow:0 8px 24px #0007}
