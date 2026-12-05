@@ -9,6 +9,16 @@
   let csrf = '', tChart = null, tLast = null, tShown = 0, tPctMode = false, tTab = 'over', optRows = [], curInputsMeta = [];
 
   const PRESETS = {
+    step_v1_opt: {
+      scriptName: 'Step Pullback v1 (Лимитка + Динам. TP)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { stepPts: 1500, tpOverPct: 2.0, ddTrigPct: 65, startDir: 'Long', skipAfterSl: 2, rearmOnVirtSl: false, showLevels: true },
+    },
+    step_v1_1800: {
+      scriptName: 'Step Pullback v1 (Лимитка + Динам. TP)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { stepPts: 1800, tpOverPct: 2.0, ddTrigPct: 65, startDir: 'Long', skipAfterSl: 0, rearmOnVirtSl: false, showLevels: true },
+    },
     step_v1: {
       scriptName: 'Step Pullback v1 (Лимитка + Динам. TP)',
       cat: 'linear', sym: 'BTCUSDT', tf: '1', period: '150', cap: '10000', comm: '0.055', slip: '0',
