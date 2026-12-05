@@ -216,12 +216,10 @@ final class Scripts
                     continue;
                 }
                 $sec = ((self::PERIOD_MIN[(string) $stf] ?? 60)) * 60;
-                if ($sec < $mainSec) {
-                    return ['ok' => false, 'error' => 'request.security: таймфрейм "' . $stf . '" ниже таймфрейма графика — не поддерживается', 'kind' => 'mql'];
-                }
-                $htfBars = Market::candlesN($cat, $sym, (string) $stf, min(100000, (int) ceil(max(1, count($candles)) * $mainSec / $sec) + 10), $endSec);
+                $need = (int) ceil(max(1, count($candles)) * $mainSec / max(60, $sec)) + 10;
+                $htfBars = Market::candlesN($cat, $sym, (string) $stf, min(100000, $need), $endSec);
                 // Prevent future OHLC leakage on the currently forming HTF bar during replay
-                if ($endSec !== null && $htfBars) {
+                if ($endSec !== null && $htfBars && $sec > $mainSec) {
                     $lastIdx = count($htfBars) - 1;
                     $lastBar = $htfBars[$lastIdx];
                     if ($lastBar['time'] + $sec > $endSec + $mainSec) {
@@ -243,8 +241,10 @@ final class Scripts
                             array_pop($htfBars);
                         }
                     }
+                } elseif ($endSec !== null && $htfBars && $sec < $mainSec) {
+                    $htfBars = array_values(array_filter($htfBars, static fn($c) => $c['time'] + $sec <= $endSec + $mainSec));
                 }
-                $extra[(string) $stf] = $htfBars;
+                $extra[(string) $stf] = $htfBars ?: $candles;
             }
         }
         $t0 = microtime(true);

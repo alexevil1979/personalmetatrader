@@ -73,10 +73,13 @@ final class Tester
             if ($stf === $tf) {
                 continue;
             }
-            if (!isset(self::PERIOD_MIN[$stf]) || self::PERIOD_MIN[$stf] * 60 < $mainSec) {
-                return ['err' => ['ok' => false, 'error' => 'request.security: таймфрейм "' . $stf . '" не поддерживается (ниже графика или неизвестен)', 'kind' => 'mql']];
+            if (!isset(self::PERIOD_MIN[$stf])) {
+                return ['err' => ['ok' => false, 'error' => 'request.security: таймфрейм "' . $stf . '" не поддерживается', 'kind' => 'mql']];
             }
-            $extra[$stf] = Market::candlesRange($cat, $sym, $stf, $from - 300 * $mainSec - self::PERIOD_MIN[$stf] * 120, $to, 4000);
+            $sec = self::PERIOD_MIN[$stf] * 60;
+            $need = min(self::MAX_BARS, (int) ceil(max(1, count($candles)) * $mainSec / max(60, $sec)) + 10);
+            $htf = Market::candlesRange($cat, $sym, $stf, $from - 300 * $mainSec - self::PERIOD_MIN[$stf] * 120, $to, max(4000, $need));
+            $extra[$stf] = $htf ?: $candles;
         }
         $info = Db::pdo()->prepare('SELECT price_scale, tick_size FROM trading_symbols WHERE exchange_id=1 AND category=? AND symbol=?');
         $info->execute([$cat, $sym]);

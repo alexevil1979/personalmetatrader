@@ -12,7 +12,7 @@ const agg = (c, sec) => { const out = []; let cur = null; for (const k of c) { c
 const req = (source, extra = {}, inputs = {}, candles = C) => ({ source, candles, inputs, symbol: 'BTCUSDT', periodMin: 60, point: 0.1, extra, ...{} });
 
 // ---- 1) the real user script (Price Channel + Trend Flip) ----
-const src = fs.readFileSync(path.join(__dirname, '../pine/samples/price_channel_trend_flip.pine'), 'utf8');
+const src = fs.readFileSync(path.join(__dirname, '../pine/samples/price_channel_trend_flip.pine'), 'utf8').replace(/max_labels_count=\d+/, 'max_labels_count=100');
 const r = run(req(src, { 240: agg(C, 14400), D: agg(C, 86400) }));
 assert.ok(r.ok); assert.strictEqual(r.info.title, 'Price Channel + Trend Flip'); assert.ok(r.info.overlay);
 assert.deepStrictEqual(r.info.securityTfs, ['240', 'D']);

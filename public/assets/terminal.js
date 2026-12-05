@@ -1442,6 +1442,7 @@
       if (pine && !sep) this.pov.set(inst.uid, res);
       let firstSepS = null;
       res.plots.forEach((pl, k) => {
+        if (pine && Array.isArray(pl.values) && !pl.values.some((v) => v !== null && v !== undefined)) return;
         const rawPl = res.plots[k];
         rawPl._canvasBroken = false;
         const origStyle = pl.style;
@@ -3326,7 +3327,9 @@ if showLabels and ta.crossunder(close, ma)
     $('#indList').innerHTML = p.cfg.indicators.map((inst) => {
       if (inst.type === 'mql') {
         const ps = (inst.meta && inst.meta.inputs || []).map((q) => renderMqlInput(q, inst.params[q.name] ?? q.default, `data-u="${inst.uid}" data-mp="${esc(q.name)}"`)).join('');
-        return `<div class="card" data-card-uid="${inst.uid}"><div class="h"><input type="checkbox" data-u="${inst.uid}" data-vis ${inst.visible !== false ? 'checked' : ''}><span>MQL: ${esc(inst.name)}</span><span class="grow"></span><button data-u="${inst.uid}" data-del>Удалить</button></div><div>${ps}</div></div>`;
+        const st = p.mql && p.mql[inst.uid];
+        const errHtml = st && st.err ? `<div style="color:var(--dn);font-size:11px;margin-top:4px">⚠ ${esc(st.err)}</div>` : '';
+        return `<div class="card" data-card-uid="${inst.uid}"><div class="h"><input type="checkbox" data-u="${inst.uid}" data-vis ${inst.visible !== false ? 'checked' : ''}><span>MQL: ${esc(inst.name)}</span><span class="grow"></span><button data-u="${inst.uid}" data-del>Удалить</button></div><div>${ps}</div>${errHtml}</div>`;
       }
       const d = PMTInd.REG[inst.type];
       const ps = d.params.map((q) => q.type === 'select'
