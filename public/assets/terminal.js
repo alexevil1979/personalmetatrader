@@ -82,27 +82,34 @@
   const api = (path, params) => call('GET', path, params);
 
   // ---------- server sync (debounced) ----------
-  const pend = {}, lastWL = {}; let syncTimer = null;
+  const pend = {}, lastWL = {}; let syncTimer = null, flushing = false;
   function queue(k, v) { pend[k] = v; clearTimeout(syncTimer); syncTimer = setTimeout(flush, 1200); }
   async function flush() {
-    for (const k of Object.keys(pend)) {
-      const v = pend[k]; delete pend[k];
-      try {
-        if (k === 'state') {
-          await call('PUT', 'state', null, v);
-          for (const cat of Object.keys(v.watch || {})) {
-            const j = JSON.stringify(v.watch[cat]);
-            if (lastWL[cat] !== j) { await call('PUT', 'watchlist', { category: cat }, { symbols: v.watch[cat] }); lastWL[cat] = j; }
+    if (flushing || !authed) return;
+    flushing = true;
+    try {
+      while (Object.keys(pend).length) {
+        const k = Object.keys(pend)[0];
+        const v = pend[k]; delete pend[k];
+        try {
+          if (k === 'state') {
+            await call('PUT', 'state', null, v);
+            for (const cat of Object.keys(v.watch || {})) {
+              const j = JSON.stringify(v.watch[cat]);
+              if (lastWL[cat] !== j) { await call('PUT', 'watchlist', { category: cat }, { symbols: v.watch[cat] }); lastWL[cat] = j; }
+            }
           }
-        }
-        else if (k === 'tpl') await call('PUT', 'templates', null, v);
-        else { const [cat, sym] = k.slice(4).split(':'); await call('PUT', 'objects', { category: cat, symbol: sym }, { objects: v }); }
-      } catch (e) { if (!(k in pend)) pend[k] = v; }
-    }
+          else if (k === 'tpl') await call('PUT', 'templates', null, v);
+          else { const [cat, sym] = k.slice(4).split(':'); await call('PUT', 'objects', { category: cat, symbol: sym }, { objects: v }); }
+        } catch (e) { if (!(k in pend)) pend[k] = v; return; }
+      }
+    } finally { flushing = false; }
   }
+  function flushNow() { clearTimeout(syncTimer); syncTimer = null; flush(); }
   window.PMTSync = {
     out(k, v) { if (authed && (k === 'state' || k === 'tpl')) queue(k, v); },
     obj(key, arr) { if (authed) queue('obj:' + key, arr); },
+    flush: flushNow,
     async fetchObj(key, apply, local) {
       if (!authed) return;
       try {
@@ -112,6 +119,12 @@
     },
   };
   window.addEventListener('beforeunload', () => {
+    if (started && panes.length) {
+      const snap = { ...state, panes: panes.map((p) => p.cfg) };
+      store.setLocal('state', snap);
+      if (authed) pend.state = snap;
+    }
+    if (!authed) return;
     for (const k of Object.keys(pend)) {
       try {
         const v = pend[k], [cat, sym] = k.startsWith('obj:') ? k.slice(4).split(':') : [];
@@ -645,11 +658,45 @@
     };
   };
 
+  function toggleAllDrawings() {
+    allDrawHidden = !allDrawHidden;
+    state.allDrawHidden = allDrawHidden;
+    panes.forEach((pn) => pn.dw && pn.dw.setHidden(allDrawHidden));
+    save();
+    flushNow();
+    syncToolStates();
+    PMTUx.toast(allDrawHidden ? 'Рисунки скрыты' : 'Рисунки показаны');
+  }
+  function clearPaneDrawings(p) {
+    const cnt = p.dw.objs.length;
+    if (!cnt) { PMTUx.toast('На графике нет рисунков'); return; }
+    if (!confirm(`Удалить все рисунки (${cnt}) на ${p.cfg.symbol}?`)) return;
+    const key = p.dw.key;
+    p.dw.clearAll();
+    panes.forEach((pn) => {
+      if (pn !== p && pn.dw && pn.dw.key === key) { pn.dw.sel = null; pn.dw.request(); }
+    });
+    flushNow();
+    PMTUx.toast('Рисунки удалены с графика', 'ok');
+  }
+  function togglePaneIndicators(p) {
+    p.indHidden = !p.indHidden;
+    p.cfg.indHidden = p.indHidden;
+    p.refreshIndicators(true);
+    if (p.main) p.main.setData(p.series(p.candles));
+    save();
+    flushNow();
+    PMTUx.toast(p.indHidden ? 'Индикаторы скрыты' : 'Индикаторы показаны');
+  }
+
   const chartMenuHooks = {
     addLevelAt: (p, price) => openAlertModal({ category: p.cfg.category, symbol: p.cfg.symbol, tf: p.cfg.tf, price }),
     quickOrderAt: (p, side, price) => PMTTrade.quickOrderAt(p.cfg.category, p.cfg.symbol, side, price),
     goToDate: (p) => PMTUx.openGoToDate(p, state.tz),
     compare: (p) => openCompareFor(p),
+    toggleDrawings: () => toggleAllDrawings(),
+    clearDrawings: (p) => clearPaneDrawings(p),
+    toggleIndicators: (p) => togglePaneIndicators(p),
   };
   const drawingMenuHooks = {
     onDrawingAction: (p, o, act) => {
@@ -668,6 +715,7 @@
         const r = p.dw.remove(o.id);
         if (r === 'locked') PMTUx.toast('Объект заблокирован', 'err');
       }
+      flushNow();
     },
   };
 
@@ -678,7 +726,7 @@
       if (!cfg.indicators) cfg.indicators = [];
       if (!cfg.compares) cfg.compares = [];
       this.ind = []; this.cmpSeries = []; this.subPovs = []; this.candles = []; this.loading = false; this.exhausted = false; this.topic = null; this.replay = null; this.plusPrice = null;
-      this.indHidden = false; this.legCollapsed = false; this.stratHudCollapsed = false; this.lastCrossTime = null;
+      this.indHidden = !!cfg.indHidden; this.legCollapsed = false; this.stratHudCollapsed = false; this.lastCrossTime = null;
       this.el = document.createElement('div'); this.el.className = 'pane';
       this.el.innerHTML = '<div class="cv"></div><div class="watermark"></div><div class="ohlc"></div><div class="strat-hud hidden"></div><div class="load"></div><div class="cnt hidden"></div><button class="plusbtn hidden" type="button" title="Действие на уровне цены">+</button><button class="pane-max" type="button" title="Развернуть / восстановить панель (Alt+Enter)">⤢</button><button class="goto-rt" type="button" title="Переместиться к текущим свечам и отцентрировать цену">⟫</button><div class="qtrade hidden"><button class="qt-sell" type="button">SELL</button><input class="qt-qty" type="number" step="any" min="0.0001" value="0.01"><button class="qt-buy" type="button">BUY</button></div>';
       host.appendChild(this.el);
@@ -2149,7 +2197,7 @@
       const b = e.target.closest('button'); if (!b) return;
       if (b.dataset.tool) { setTool(b.dataset.tool); return; }
       const act = b.dataset.act;
-      if (act === 'clear') { if (confirm('Удалить все объекты на этом символе?')) p.dw.clearAll(); }
+      if (act === 'clear') { clearPaneDrawings(p); }
       else if (act === 'undo') { if (!p.dw.undo()) PMTUx.toast('Нечего отменять'); }
       else if (act === 'redo') { if (!p.dw.redo()) PMTUx.toast('Нечего повторять'); }
       else if (act === 'magnet') {
@@ -2159,9 +2207,7 @@
       } else if (act === 'stay') {
         stayInDraw = !stayInDraw; state.stayInDraw = stayInDraw; save(); syncToolStates();
       } else if (act === 'hideall') {
-        allDrawHidden = !allDrawHidden; state.allDrawHidden = allDrawHidden;
-        panes.forEach((pn) => pn.dw.setHidden(allDrawHidden));
-        save(); syncToolStates();
+        toggleAllDrawings();
       }
     };
     el.addEventListener('contextmenu', (e) => {
@@ -2602,10 +2648,10 @@
         e.stopPropagation();
         const oid = +db.dataset.oid, a = db.dataset.otDw, o = p.dw.objs.find((x) => x.id === oid);
         if (!o) return;
-        if (a === 'up' || a === 'down') p.dw.moveOrder(oid, a);
-        else if (a === 'lock') { p.dw.snapshot(); o.style = o.style || {}; o.style.locked = !o.style.locked; p.dw.save(); p.dw.request(); }
-        else if (a === 'hide') { p.dw.snapshot(); o.style = o.style || {}; o.style.hidden = !o.style.hidden; p.dw.save(); p.dw.request(); }
-        else if (a === 'del') { const r = p.dw.remove(oid); if (r === 'locked') PMTUx.toast('Объект заблокирован', 'err'); }
+        if (a === 'up' || a === 'down') { p.dw.moveOrder(oid, a); flushNow(); }
+        else if (a === 'lock') { p.dw.snapshot(); o.style = o.style || {}; o.style.locked = !o.style.locked; p.dw.save(); p.dw.request(); flushNow(); }
+        else if (a === 'hide') { p.dw.snapshot(); o.style = o.style || {}; o.style.hidden = !o.style.hidden; p.dw.save(); p.dw.request(); flushNow(); }
+        else if (a === 'del') { const r = p.dw.remove(oid); if (r === 'locked') PMTUx.toast('Объект заблокирован', 'err'); else flushNow(); }
         return;
       }
       const row = e.target.closest('[data-ot-id]');
@@ -3902,7 +3948,6 @@ if showLabels and ta.crossunder(close, ma)
       setInterval(pollTickers, 15000);
       setInterval(pollAlertLogs, 12000);
       setInterval(() => { panes.forEach((p) => p.tickCountdown()); updateClock(); }, 1000);
-      window.addEventListener('beforeunload', save);
       await Promise.race([
         Promise.allSettled(panes.map((p) => p.ready)),
         new Promise((r) => setTimeout(r, 1500)),

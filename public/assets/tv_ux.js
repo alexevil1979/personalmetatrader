@@ -244,6 +244,7 @@
     let price = null;
     try { price = pane.main.coordinateToPrice(clientY - r.top); } catch { /* ignore */ }
     const pStr = price !== null && Number.isFinite(price) ? price.toFixed(pane.precision()) : null;
+    const dwCnt = pane.dw.objs.length;
     const mi = (a, label, key = '') => `<div class="mi" data-a="${a}"><span>${label}</span>${key ? `<small>${key}</small>` : ''}</div>`;
     const m = document.createElement('div');
     m.className = 'ctxmenu';
@@ -260,6 +261,7 @@
       + mi('shot', 'Скриншот графика', 'Alt+S')
       + '<div class="msep"></div>'
       + mi('togdw', pane.dw.hidden ? 'Показать рисунки' : 'Скрыть рисунки')
+      + `<div class="mi" data-a="cleardw" style="color:var(--dn)"><span>Удалить рисунки с графика${dwCnt ? ` (${dwCnt})` : ''}</span></div>`
       + mi('togind', pane.indHidden ? 'Показать индикаторы' : 'Скрыть индикаторы');
     document.body.appendChild(m);
     m.style.left = Math.min(clientX, window.innerWidth - m.offsetWidth - 8) + 'px';
@@ -279,12 +281,25 @@
       else if (a === 'goto') hooks.goToDate(pane);
       else if (a === 'compare') hooks.compare(pane);
       else if (a === 'shot') takeScreenshot(pane);
-      else if (a === 'togdw') { pane.dw.setHidden(!pane.dw.hidden); toast(pane.dw.hidden ? 'Рисунки скрыты' : 'Рисунки показаны'); }
+      else if (a === 'togdw') {
+        if (hooks.toggleDrawings) hooks.toggleDrawings(pane);
+        else { pane.dw.setHidden(!pane.dw.hidden); toast(pane.dw.hidden ? 'Рисунки скрыты' : 'Рисунки показаны'); }
+      }
+      else if (a === 'cleardw') {
+        if (hooks.clearDrawings) hooks.clearDrawings(pane);
+        else if (pane.dw.objs.length && confirm(`Удалить все рисунки (${pane.dw.objs.length}) на ${pane.cfg.symbol}?`)) {
+          pane.dw.clearAll();
+          toast('Рисунки удалены с графика', 'ok');
+        }
+      }
       else if (a === 'togind') {
-        pane.indHidden = !pane.indHidden;
-        pane.refreshIndicators(true);
-        if (pane.main) pane.main.setData(pane.series(pane.candles));
-        toast(pane.indHidden ? 'Индикаторы скрыты' : 'Индикаторы показаны');
+        if (hooks.toggleIndicators) hooks.toggleIndicators(pane);
+        else {
+          pane.indHidden = !pane.indHidden;
+          pane.refreshIndicators(true);
+          if (pane.main) pane.main.setData(pane.series(pane.candles));
+          toast(pane.indHidden ? 'Индикаторы скрыты' : 'Индикаторы показаны');
+        }
       }
     };
     setTimeout(() => document.addEventListener('mousedown', chartMenuOutside, true), 0);
