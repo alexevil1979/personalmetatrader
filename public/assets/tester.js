@@ -57,7 +57,22 @@
     ma_h1_pro: {
       scriptName: 'MA Cross + Retest Strategy',
       cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
-      inputs: { preset: 'PRO H1 Баланс: WMA 50 · Оба · D1 EMA50 + EMA200 · SL 3 ATR (Риск 3% ≤3x)', maType: 'WMA', len: 50, confirmBars: 2, entryMode: 'Оба сигнала', retestMaxBars: 36, emaLen: 200, d1EmaLen: 50, reverseOnOpp: true, slAtr: 3.0, riskPct: 3.0, maxLev: 3.0, winMult: 1.25 },
+      inputs: { preset: 'v3 Баланс PRO (H1): Анти-Флэт 7д + Пир.+50%@3R (Риск 3% ≤4.5x)', maType: 'WMA', len: 50, confirmBars: 2, entryMode: 'Оба сигнала', retestMaxBars: 36, emaLen: 200, d1EmaLen: 50, cdAfterWinHrs: 168, bigWinR: 3.0, beR: 0.0, reverseOnOpp: true, slAtr: 3.0, riskPct: 3.0, maxLev: 3.0, winMult: 1.25, pyr1R: 3.0, pyr2R: 0.0, pyrPct: 50.0, pyrMaxLev: 4.5, pyrSlMode: 'В БУ 1-й ноги' },
+    },
+    ma_h1_v3_bal2: {
+      scriptName: 'MA Cross + Retest Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'v3 Баланс 2× Пир. (H1): Анти-Флэт 7д + Пир.+50%@2.5R/5R (Риск 3% ≤5x)', maType: 'WMA', len: 50, confirmBars: 2, entryMode: 'Оба сигнала', retestMaxBars: 36, emaLen: 200, d1EmaLen: 50, cdAfterWinHrs: 168, bigWinR: 3.0, beR: 0.0, reverseOnOpp: true, slAtr: 3.0, riskPct: 3.0, maxLev: 3.0, winMult: 1.25, pyr1R: 2.5, pyr2R: 5.0, pyrPct: 50.0, pyrMaxLev: 5.0, pyrSlMode: 'В БУ 1-й ноги' },
+    },
+    ma_h1_v3_turbo: {
+      scriptName: 'MA Cross + Retest Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'v3 Турбо PRO (H1): Анти-Флэт 7д + Пир.+75%@3R + Анти ×1.5 (Риск 4% ≤5.5x)', maType: 'WMA', len: 50, confirmBars: 2, entryMode: 'Оба сигнала', retestMaxBars: 36, emaLen: 200, d1EmaLen: 50, cdAfterWinHrs: 168, bigWinR: 3.0, beR: 0.0, reverseOnOpp: true, slAtr: 3.0, riskPct: 4.0, maxLev: 3.5, winMult: 1.5, pyr1R: 3.0, pyr2R: 0.0, pyrPct: 75.0, pyrMaxLev: 5.5, pyrSlMode: 'В БУ 1-й ноги' },
+    },
+    ma_h1_v3_safe: {
+      scriptName: 'MA Cross + Retest Strategy',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'v3 Сейф PRO (H1): Анти-Флэт 7д + BE@3R (без пирамидинга, Риск 3% ≤3x)', maType: 'WMA', len: 50, confirmBars: 2, entryMode: 'Оба сигнала', retestMaxBars: 36, emaLen: 200, d1EmaLen: 50, cdAfterWinHrs: 168, bigWinR: 3.0, beR: 3.0, reverseOnOpp: true, slAtr: 3.0, riskPct: 3.0, maxLev: 3.0, winMult: 1.25, pyr1R: 0.0, pyr2R: 0.0, pyrPct: 50.0, pyrMaxLev: 3.0, pyrSlMode: 'В БУ 1-й ноги' },
     },
     ma_h1_w24: {
       scriptName: 'MA Cross + Retest Strategy',
