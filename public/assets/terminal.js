@@ -21,7 +21,7 @@
     category: 'linear', theme: 'dark', tz: 'UTC', layout: '1',
     syncOpts: { symbol: false, tf: false, crosshair: false, range: false },
     splits: {}, layoutName: '', favInds: [], favTools: DEF_FAV_TOOLS.slice(), chartOpts: { ...DEF_CHART_OPTS },
-    watch: {}, watchLists: {}, watchFlags: {}, drawDefaults: {}, showWatch: true, showInfo: true, showLegend: true, panes: [],
+    watch: {}, watchLists: {}, watchFlags: {}, drawDefaults: {}, indPresets: {}, showWatch: true, showInfo: true, showLegend: true, panes: [],
   };
   const normLayout = (v) => (v === 2 || v === '2' ? '2v' : LAYOUT_LABELS[String(v)] ? String(v) : '1');
   function applyStatePatch(src) {
@@ -41,6 +41,7 @@
     if (!state.watchLists || typeof state.watchLists !== 'object') state.watchLists = {};
     if (!state.watchFlags || typeof state.watchFlags !== 'object') state.watchFlags = {};
     if (!state.drawDefaults || typeof state.drawDefaults !== 'object') state.drawDefaults = {};
+    if (!state.indPresets || typeof state.indPresets !== 'object') state.indPresets = {};
     if (window.PMTDraw && PMTDraw.syncDefaults && Object.keys(state.drawDefaults).length) PMTDraw.syncDefaults(state.drawDefaults);
     if (!Array.isArray(state.panes)) state.panes = [];
   }
@@ -1197,24 +1198,27 @@
             presetChips.push(`<span class="sh-badge">${esc(presetVal)}</span>`);
             const dirInp = inputsList.find((q) => q.name === 'startDir');
             if (dirInp) presetChips.push(`<span class="sh-chip">Старт: ${esc(String(effVal(dirInp)))}</span>`);
-          } else if (inputsList.length) {
-            inputsList
-              .filter((q) => q.name !== 'preset' && !/^show/i.test(q.name))
-              .slice(0, 8)
-              .forEach((q) => {
-                const lbl = String(q.title || q.name).split('(')[0].trim();
-                const v = effVal(q);
-                const valStr = typeof v === 'boolean' ? (v ? 'да' : 'нет') : v;
-                presetChips.push(`<span class="sh-chip">${esc(lbl)}: ${esc(String(valStr))}</span>`);
-              });
           } else {
-            Object.entries(inst.params || {})
-              .filter(([k]) => !/^show/i.test(k))
-              .slice(0, 5)
-              .forEach(([k, v]) => {
-                const valStr = typeof v === 'boolean' ? (v ? 'да' : 'нет') : v;
-                presetChips.push(`<span class="sh-chip">${esc(k)}: ${esc(String(valStr))}</span>`);
-              });
+            if (inst.presetName) presetChips.push(`<span class="sh-badge">★ ${esc(inst.presetName)}</span>`);
+            if (inputsList.length) {
+              inputsList
+                .filter((q) => q.name !== 'preset' && !/^show/i.test(q.name))
+                .slice(0, 8)
+                .forEach((q) => {
+                  const lbl = String(q.title || q.name).split('(')[0].trim();
+                  const v = effVal(q);
+                  const valStr = typeof v === 'boolean' ? (v ? 'да' : 'нет') : v;
+                  presetChips.push(`<span class="sh-chip">${esc(lbl)}: ${esc(String(valStr))}</span>`);
+                });
+            } else {
+              Object.entries(inst.params || {})
+                .filter(([k]) => !/^show/i.test(k))
+                .slice(0, 5)
+                .forEach(([k, v]) => {
+                  const valStr = typeof v === 'boolean' ? (v ? 'да' : 'нет') : v;
+                  presetChips.push(`<span class="sh-chip">${esc(k)}: ${esc(String(valStr))}</span>`);
+                });
+            }
           }
           const times = res.times || [];
           const spanSec = times.length >= 2 ? Math.max(0, times[times.length - 1] - times[0]) : 0;
@@ -3045,9 +3049,35 @@ if showLabels and ta.crossunder(close, ma)
     if (k === 'string' || k === 'color') return el.value;
     return k === 'int' ? parseInt(el.value, 10) : parseFloat(el.value);
   }
+  const icPresetKey = (inst) => (inst.type === 'mql' ? 'mql:' + inst.scriptId : 'ind:' + inst.type);
+  const icPresetList = (inst) => {
+    const k = icPresetKey(inst);
+    return Array.isArray(state.indPresets[k]) ? state.indPresets[k] : [];
+  };
+  function suggestIcPresetName(pane, inst) {
+    const p = inst.params || {};
+    if (inst.type === 'mql' && 'stepPts' in p) {
+      let s = `${pane.tfLabel()} · ${p.stepPts} / ${p.tpOverPct}%`;
+      if (+p.slStepPct > 0) s += ` / SL ${p.slStepPct}%`;
+      if (+p.skipAfterSl > 0) s += ` / Пр.${p.skipAfterSl}`;
+      return s;
+    }
+    return `${pane.tfLabel()} · ${pane.cfg.symbol}`;
+  }
+  function renderIcPresets(pane, inst) {
+    const sel = $('#icPresetSel'), del = $('#icPresetDel'), form = $('#icPresetForm');
+    if (!sel) return;
+    const list = icPresetList(inst);
+    sel.innerHTML = `<option value="">— Мои пресеты (${list.length}) —</option>` + list.map((q) => `<option value="${esc(q.name)}">${esc(q.name)}</option>`).join('');
+    const cur = inst.presetName && list.some((q) => q.name === inst.presetName) ? inst.presetName : '';
+    sel.value = cur;
+    if (del) del.disabled = !cur;
+    if (form) form.classList.add('hidden');
+  }
   function hideIc() {
     clearTimeout(icTimer);
     icTimer = null;
+    const form = $('#icPresetForm'); if (form) form.classList.add('hidden');
     $('#indCfgDlg').classList.add('hidden');
     icTarget = null;
   }
@@ -3061,6 +3091,7 @@ if showLabels and ta.crossunder(close, ma)
         inst.params = JSON.parse(JSON.stringify(snap.params));
         inst.style = JSON.parse(JSON.stringify(snap.style));
         inst.visible = snap.visible;
+        inst.presetName = snap.presetName || '';
         p.changeInd();
       }
     }
@@ -3114,6 +3145,9 @@ if showLabels and ta.crossunder(close, ma)
     const { pane: p, uid } = icTarget;
     const inst = p && p.cfg.indicators.find((x) => x.uid === uid);
     if (!inst) return;
+    inst.presetName = '';
+    const sel = $('#icPresetSel'); if (sel) sel.value = '';
+    const del = $('#icPresetDel'); if (del) del.disabled = true;
     syncIcPresetUi($('#icBody'));
     icTarget.dirty = true;
     clearTimeout(icTimer);
@@ -3170,10 +3204,12 @@ if showLabels and ta.crossunder(close, ma)
         params: JSON.parse(JSON.stringify(inst.params || {})),
         style: JSON.parse(JSON.stringify(inst.style || {})),
         visible: inst.visible !== false,
+        presetName: inst.presetName || '',
       },
     };
     const loading = inst.type === 'mql' && !(inst.meta && inst.meta.inputs && inst.meta.inputs.length);
     renderIndCfg(p, inst, loading);
+    renderIcPresets(p, inst);
     $('#indCfgDlg').classList.remove('hidden');
     if (inst.type === 'mql' && inst.scriptId) {
       const oldSig = JSON.stringify((inst.meta && inst.meta.inputs) || []);
@@ -3314,10 +3350,84 @@ if showLabels and ta.crossunder(close, ma)
         }
       }
       inst.visible = true;
+      inst.presetName = '';
+      icTarget.dirty = true;
+      clearTimeout(icTimer);
+      renderIndCfg(p, inst, false);
+      renderIcPresets(p, inst);
+      p.changeInd();
+    };
+    $('#icPresetSel').onchange = () => {
+      if (!icTarget) return;
+      const { pane: p, uid } = icTarget, inst = p.cfg.indicators.find((x) => x.uid === uid);
+      if (!inst) return;
+      const name = $('#icPresetSel').value;
+      const item = icPresetList(inst).find((q) => q.name === name);
+      const del = $('#icPresetDel'); if (del) del.disabled = !item;
+      if (!item) return;
+      inst.params = JSON.parse(JSON.stringify(item.params || {}));
+      if (item.style && Object.keys(item.style).length) inst.style = JSON.parse(JSON.stringify(item.style));
+      inst.presetName = item.name;
       icTarget.dirty = true;
       clearTimeout(icTimer);
       renderIndCfg(p, inst, false);
       p.changeInd();
+    };
+    $('#icPresetSave').onclick = () => {
+      if (!icTarget) return;
+      const { pane: p, uid } = icTarget, inst = p.cfg.indicators.find((x) => x.uid === uid);
+      if (!inst) return;
+      applyIcFormToInst(p, inst);
+      const form = $('#icPresetForm'), inp = $('#icPresetName');
+      const curSel = $('#icPresetSel').value;
+      inp.value = curSel || suggestIcPresetName(p, inst);
+      form.classList.remove('hidden');
+      inp.focus(); inp.select();
+    };
+    $('#icPresetNo').onclick = () => { $('#icPresetForm').classList.add('hidden'); };
+    $('#icPresetOk').onclick = () => {
+      if (!icTarget) return;
+      const { pane: p, uid } = icTarget, inst = p.cfg.indicators.find((x) => x.uid === uid);
+      if (!inst) return;
+      const name = ($('#icPresetName').value || '').trim();
+      if (!name) return;
+      applyIcFormToInst(p, inst);
+      const key = icPresetKey(inst);
+      const list = state.indPresets[key] || (state.indPresets[key] = []);
+      const entry = { name, params: JSON.parse(JSON.stringify(inst.params || {})), style: JSON.parse(JSON.stringify(inst.style || {})) };
+      const idx = list.findIndex((q) => q.name === name);
+      if (idx >= 0) list[idx] = entry; else list.push(entry);
+      inst.presetName = name;
+      icTarget.snap = {
+        params: JSON.parse(JSON.stringify(inst.params || {})),
+        style: JSON.parse(JSON.stringify(inst.style || {})),
+        visible: inst.visible !== false,
+        presetName: name,
+      };
+      icTarget.dirty = false;
+      save();
+      renderIcPresets(p, inst);
+      p.updateStratHud();
+      PMTUx.toast(`Пресет «${name}» сохранён`, 'ok');
+    };
+    $('#icPresetName').onkeydown = (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); $('#icPresetOk').click(); }
+      else if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); $('#icPresetForm').classList.add('hidden'); }
+    };
+    $('#icPresetDel').onclick = () => {
+      if (!icTarget) return;
+      const { pane: p, uid } = icTarget, inst = p.cfg.indicators.find((x) => x.uid === uid);
+      if (!inst) return;
+      const name = $('#icPresetSel').value;
+      if (!name) return;
+      const key = icPresetKey(inst);
+      state.indPresets[key] = (state.indPresets[key] || []).filter((q) => q.name !== name);
+      if (!state.indPresets[key].length) delete state.indPresets[key];
+      if (inst.presetName === name) inst.presetName = '';
+      save();
+      renderIcPresets(p, inst);
+      p.updateStratHud();
+      PMTUx.toast(`Пресет «${name}» удалён`, 'ok');
     };
     $('#icDel').onclick = () => {
       if (!icTarget) return;

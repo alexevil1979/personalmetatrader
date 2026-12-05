@@ -376,6 +376,18 @@
 
 <div id="indCfgDlg" class="dlg hidden"><div class="dlgbox indcfgbox">
   <div class="sethead"><div><span class="settitle" id="icTitle">Настройки индикатора</span><span id="icSub" class="sethint" style="margin-left:8px"></span></div><button id="icClose" class="setx" type="button">✕</button></div>
+  <div id="icPresets" class="ic-presets">
+    <div class="ic-pbar">
+      <select id="icPresetSel" title="Сохранённые варианты пресета"></select>
+      <button id="icPresetSave" type="button" title="Сохранить текущие параметры как пресет">Сохранить…</button>
+      <button id="icPresetDel" type="button" title="Удалить выбранный пресет" style="color:var(--dn)">✕</button>
+    </div>
+    <div id="icPresetForm" class="ic-pform hidden">
+      <input id="icPresetName" type="text" maxlength="60" placeholder="Название пресета…">
+      <button id="icPresetOk" class="btnpri" type="button">OK</button>
+      <button id="icPresetNo" class="btnsec" type="button">Отмена</button>
+    </div>
+  </div>
   <div id="icBody" class="ic-body"></div>
   <div class="dlgfoot">
     <button id="icReset" class="btnsec" type="button">Сбросить</button>

@@ -307,6 +307,12 @@ body.nolegend .pane .ohlc{display:none}
 .indcatbox{width:min(740px,96vw);display:flex;flex-direction:column;height:78vh;padding:12px}
 #indCfgDlg{background:rgba(0,0,0,.18)}
 .indcfgbox{width:min(520px,95vw);max-height:86vh;display:flex;flex-direction:column;padding:0;border-radius:10px;overflow:hidden;box-shadow:0 12px 36px rgba(0,0,0,.35)}
+.ic-presets{padding:8px 18px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 50%,var(--panel))}
+.ic-pbar{display:flex;gap:6px;align-items:center}
+#icPresetSel{flex:1;min-width:0;padding:5px 8px;border-radius:5px}
+.ic-pbar button:disabled{opacity:.38;cursor:default}
+.ic-pform{display:flex;gap:6px;margin-top:6px;align-items:center}
+#icPresetName{flex:1;min-width:0;padding:5px 8px;border-radius:5px}
 .ic-body{flex:1;overflow:auto;padding:12px 18px;display:flex;flex-direction:column;gap:8px;min-height:0}
 .ic-grp{padding:8px 0 3px;margin-top:4px;font-size:10px;text-transform:uppercase;letter-spacing:.5px;color:var(--acc);font-weight:700;border-bottom:1px solid var(--line)}
 .ic-row{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12px}
