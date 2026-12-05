@@ -5,6 +5,7 @@ preset = input.string("Топ-1: 1500 / 2.0% / 65% (Пропуск 2)", "Гот�
 
 stepPts = input.float(1500.0, "Шаг отката (пункты)", minval=1.0, step=50.0, group="Ручные настройки")
 tpOverPct = input.float(2.0, "Перехай/перелой для TP (%)", minval=0.0, maxval=5.0, step=0.05, group="Ручные настройки")
+slStepPct = input.float(0.0, "Стоп SL (% от отката, 0 = 1:1 к TP)", minval=0.0, maxval=1000.0, step=10.0, group="Ручные настройки")
 ddTrigPct = input.float(65.0, "Просадка для сдвига TP (% от SL)", minval=0.0, maxval=95.0, step=5.0, group="Ручные настройки")
 startDir = input.string("Long", "Стартовое направление", options=["Long", "Short"], group="Ручные настройки")
 
@@ -22,6 +23,7 @@ bool isP3 = preset == "Топ-3: 2600 / 0.6% / 65% (Пропуск 2)"
 
 float effStep = isP1 ? 1500.0 : isP2 ? 1800.0 : isP3 ? 2600.0 : stepPts
 float effTpOver = isP1 ? 2.0 : isP2 ? 2.0 : isP3 ? 0.6 : tpOverPct
+float effSlPct = (isP1 or isP2 or isP3) ? 0.0 : slStepPct
 float effDdTrig = (isP1 or isP2 or isP3) ? 65.0 : ddTrigPct
 int effSkip = isP1 ? 2 : isP2 ? 0 : isP3 ? 2 : skipAfterSl
 bool effRearm = (isP1 or isP2 or isP3) ? false : rearmOnVirtSl
@@ -34,6 +36,7 @@ var float curEntry = na
 var float curSl = na
 var float curTp = na
 var float curR = na
+var float curSlDist = na
 var float extSinceEntry = na
 
 var int pendDir = 0
@@ -41,6 +44,7 @@ var float pendEntry = na
 var float pendSl = na
 var float pendTp = na
 var float pendR = na
+var float pendSlDist = na
 
 // Virtual ("ghost") skipped trade tracker
 var int vSkip = 0
@@ -50,12 +54,14 @@ var float vPendEntry = na
 var float vPendSl = na
 var float vPendTp = na
 var float vPendR = na
+var float vPendSlDist = na
 var bool vInPos = false
 var int vDir = 0
 var float vEntry = na
 var float vSl = na
 var float vTp = na
 var float vR = na
+var float vSlDist = na
 var float vExt = na
 
 checkSeg(float a, float b, int d, float slPx, float tpPx) =>
@@ -90,6 +96,7 @@ if strategy.closedtrades > prevClosed
     curSl := na
     curTp := na
     curR := na
+    curSlDist := na
     extSinceEntry := na
     if hitSl
         mode := -dirRef
@@ -115,6 +122,7 @@ if strategy.position_size == 0 and vSkip > 0
             vSl := vPendSl
             vTp := vPendTp
             vR := vPendR
+            vSlDist := vPendSlDist
             vExt := math.min(vFill, low)
             vArmed := false
         else if vPendDir == -1 and high >= vPendEntry
@@ -125,6 +133,7 @@ if strategy.position_size == 0 and vSkip > 0
             vSl := vPendSl
             vTp := vPendTp
             vR := vPendR
+            vSlDist := vPendSlDist
             vExt := math.max(vFill, high)
             vArmed := false
 
@@ -167,9 +176,9 @@ if strategy.position_size == 0 and vSkip > 0
                 vSkip := math.max(0, vSkip - 1)
         else
             vExt := vDir > 0 ? math.min(vExt, low) : math.max(vExt, high)
-            if vDir > 0 and vEntry - vExt > vR * (effDdTrig / 100.0)
+            if vDir > 0 and vEntry - vExt > vSlDist * (effDdTrig / 100.0)
                 vTp := math.min(vTp, vExt + vR)
-            else if vDir < 0 and vExt - vEntry > vR * (effDdTrig / 100.0)
+            else if vDir < 0 and vExt - vEntry > vSlDist * (effDdTrig / 100.0)
                 vTp := math.max(vTp, vExt - vR)
 
     if not vInPos and vSkip > 0
@@ -180,14 +189,16 @@ if strategy.position_size == 0 and vSkip > 0
             float ve = refExt - effStep
             float vt = refExt * (1.0 + effTpOver / 100.0)
             float vr = vt - ve
-            float vs = ve - vr
-            if ve > 0.0 and vs > 0.0 and vr > 0.0 and ve < close
+            float vsd = effSlPct > 0.0 ? effStep * (effSlPct / 100.0) : vr
+            float vs = ve - vsd
+            if ve > 0.0 and vs > 0.0 and vr > 0.0 and vsd > 0.0 and ve < close
                 vArmed := true
                 vPendDir := 1
                 vPendEntry := ve
                 vPendTp := vt
                 vPendSl := vs
                 vPendR := vr
+                vPendSlDist := vsd
         else
             refExt := na(refExt) ? low : math.min(refExt, low)
             if refExt + effStep <= close
@@ -195,14 +206,16 @@ if strategy.position_size == 0 and vSkip > 0
             float ve = refExt + effStep
             float vt = refExt * (1.0 - effTpOver / 100.0)
             float vr = ve - vt
-            float vs = ve + vr
-            if vt > 0.0 and vr > 0.0 and ve > close
+            float vsd = effSlPct > 0.0 ? effStep * (effSlPct / 100.0) : vr
+            float vs = ve + vsd
+            if vt > 0.0 and vr > 0.0 and vsd > 0.0 and ve > close
                 vArmed := true
                 vPendDir := -1
                 vPendEntry := ve
                 vPendTp := vt
                 vPendSl := vs
                 vPendR := vr
+                vPendSlDist := vsd
 
 // 3. Manage real open position or place real limit order when vSkip == 0
 bool hasPendOrder = false
@@ -213,16 +226,17 @@ if strategy.position_size != 0
         curSl := pendSl
         curTp := pendTp
         curR := pendR
+        curSlDist := pendSlDist
         extSinceEntry := strategy.position_size > 0 ? math.min(curEntry, low) : math.max(curEntry, high)
     else
         extSinceEntry := strategy.position_size > 0 ? math.min(extSinceEntry, low) : math.max(extSinceEntry, high)
 
     if strategy.position_size > 0
-        if curEntry - extSinceEntry > curR * (effDdTrig / 100.0)
+        if curEntry - extSinceEntry > curSlDist * (effDdTrig / 100.0)
             curTp := math.min(curTp, extSinceEntry + curR)
         strategy.exit("ExitL", "Long", stop=curSl, limit=curTp, comment_loss="SL", comment_profit="TP")
     else
-        if extSinceEntry - curEntry > curR * (effDdTrig / 100.0)
+        if extSinceEntry - curEntry > curSlDist * (effDdTrig / 100.0)
             curTp := math.max(curTp, extSinceEntry - curR)
         strategy.exit("ExitS", "Short", stop=curSl, limit=curTp, comment_loss="SL", comment_profit="TP")
 else if vSkip == 0
@@ -234,14 +248,16 @@ else if vSkip == 0
         float entryPx = refExt - effStep
         float tpPx = refExt * (1.0 + effTpOver / 100.0)
         float rDist = tpPx - entryPx
-        float slPx = entryPx - rDist
-        if entryPx > 0.0 and slPx > 0.0 and rDist > 0.0 and entryPx < close
+        float slDist = effSlPct > 0.0 ? effStep * (effSlPct / 100.0) : rDist
+        float slPx = entryPx - slDist
+        if entryPx > 0.0 and slPx > 0.0 and rDist > 0.0 and slDist > 0.0 and entryPx < close
             hasPendOrder := true
             pendDir := 1
             pendEntry := entryPx
             pendSl := slPx
             pendTp := tpPx
             pendR := rDist
+            pendSlDist := slDist
             strategy.cancel("Short")
             strategy.entry("Long", strategy.long, limit=entryPx, comment="Buy Lmt")
             strategy.exit("ExitL", "Long", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
@@ -252,14 +268,16 @@ else if vSkip == 0
         float entryPx = refExt + effStep
         float tpPx = refExt * (1.0 - effTpOver / 100.0)
         float rDist = entryPx - tpPx
-        float slPx = entryPx + rDist
-        if tpPx > 0.0 and rDist > 0.0 and entryPx > close
+        float slDist = effSlPct > 0.0 ? effStep * (effSlPct / 100.0) : rDist
+        float slPx = entryPx + slDist
+        if tpPx > 0.0 and rDist > 0.0 and slDist > 0.0 and entryPx > close
             hasPendOrder := true
             pendDir := -1
             pendEntry := entryPx
             pendSl := slPx
             pendTp := tpPx
             pendR := rDist
+            pendSlDist := slDist
             strategy.cancel("Long")
             strategy.entry("Short", strategy.short, limit=entryPx, comment="Sell Lmt")
             strategy.exit("ExitS", "Short", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")

@@ -1198,7 +1198,7 @@
           } else if (inputsList.length) {
             inputsList
               .filter((q) => q.name !== 'preset' && !/^show/i.test(q.name))
-              .slice(0, 6)
+              .slice(0, 8)
               .forEach((q) => {
                 const lbl = String(q.title || q.name).split('(')[0].trim();
                 const v = effVal(q);
@@ -2897,7 +2897,7 @@ if showLabels and ta.crossunder(close, ma)
       }
     }
   }
-  const PRESET_OVERRIDDEN = new Set(['stepPts', 'tpOverPct', 'ddTrigPct', 'skipAfterSl', 'rearmOnVirtSl']);
+  const PRESET_OVERRIDDEN = new Set(['stepPts', 'tpOverPct', 'slStepPct', 'ddTrigPct', 'skipAfterSl', 'rearmOnVirtSl']);
   function syncIcPresetUi(body) {
     if (!body) return;
     const pEl = body.querySelector('[data-ic-mp="preset"]');
