@@ -801,6 +801,223 @@
       + `</div>`;
   }
 
+  // ---------- Interactive Trade Marker Reason Popover ----------
+  let tradePopEl = null;
+  function hideTradePop() {
+    if (tradePopEl) { tradePopEl.remove(); tradePopEl = null; }
+  }
+  function ruTradeTag(id, dir) {
+    const s = String(id ?? '');
+    if (/^Long$/i.test(s)) return 'Лонг';
+    if (/^Short$/i.test(s)) return 'Шорт';
+    let m = /^Pyr(\d+)[LS]?$/i.exec(s);
+    if (m) return 'Доливка ' + m[1];
+    if (/^DCA0$/i.test(s)) return 'Старт DCA';
+    m = /^DCA(\d+)$/i.exec(s);
+    if (m) return 'Усредн. ' + m[1];
+    return s || (dir > 0 ? 'Лонг' : 'Шорт');
+  }
+  function ruExitShort(comment, net) {
+    const c = String(comment || '').trim();
+    if (/^SL P1$/i.test(c)) return 'SL Дол.1';
+    if (/^SL P2$/i.test(c)) return 'SL Дол.2';
+    if (/^SL$/i.test(c)) return net >= 0 ? 'БУ' : 'SL';
+    if (/^Trail$/i.test(c)) return net >= 0 ? 'Трейл+' : 'Трейл';
+    if (/^TP1$/i.test(c)) return 'TP1';
+    if (/^TP$/i.test(c)) return 'TP';
+    if (/^TP DCA$/i.test(c)) return 'TP сетки';
+    if (/^SL Grid$/i.test(c)) return 'SL сетки';
+    if (/^MomExit$/i.test(c)) return 'Выход по импульсу';
+    if (/^UT Exit$/i.test(c)) return 'Выход по UT Bot';
+    if (/^DC20 Exit$/i.test(c)) return 'Выход по Donchian 20';
+    if (/^reverse by /i.test(c)) return 'Переворот';
+    return c || 'Закрытие';
+  }
+  function fmtDurSec(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60);
+    if (d > 0) return `${d}д ${h}ч`;
+    if (h > 0) return `${h}ч ${m}м`;
+    return `${m}м`;
+  }
+  function plotContextAt(res, barIdx, prec, candles) {
+    if (!res || !Array.isArray(res.plots)) return '';
+    const times = res.times || [];
+    const sigBar = Math.max(0, Math.min((times.length || 1) - 1, (barIdx || 0) - 1));
+    const c = candles && candles.length ? candles.find((x) => x.time === times[sigBar]) : null;
+    const parts = [];
+    if (c) parts.push(`Закрытие бара сигнала: ${Number(c.close).toFixed(prec)}`);
+    for (const pl of res.plots) {
+      const nm = String(pl.title || '');
+      if (/^(SL|Стоп SL|Уровень|Пирамида|Ур\.|Средняя корзины|TP корзины|Следующий DCA|Ж[ёе]сткий SL)/i.test(nm)) continue;
+      if (!Array.isArray(pl.values) || sigBar < 0 || sigBar >= pl.values.length) continue;
+      const v = pl.values[sigBar];
+      if (v === null || v === undefined || !Number.isFinite(v)) continue;
+      let cmp = '';
+      if (c && /EMA|VWMA|MA|UT Trailing|Supertrend|Donchian|NWE/i.test(nm)) {
+        cmp = c.close > v ? ' (цена выше)' : c.close < v ? ' (цена ниже)' : '';
+      }
+      parts.push(`${nm}: ${Number(v).toFixed(prec)}${cmp}`);
+      if (parts.length >= 4) break;
+    }
+    return parts.join(' · ');
+  }
+  function explainTradeEntry(tr, res, stratTitle, pane) {
+    const id = String(tr.id || ''), cmt = String(tr.comment || ''), dirTxt = tr.dir > 0 ? 'Long (вверх)' : 'Short (вниз)';
+    const prec = pane ? pane.precision() : 2;
+    let main = '';
+    if (/^Pyr1/i.test(id)) {
+      main = `Доливка 1 пирамидинга (+50% объёма): цена пошла в нашу сторону (${dirTxt}) и пробила цель +2.5R от входа 1-й ноги. Одновременно стоп основной ноги подтянулся в безубыток (БУ).`;
+    } else if (/^Pyr2/i.test(id)) {
+      main = `Доливка 2 пирамидинга (+50% объёма): тренд усилился (${dirTxt}) и цена достигла +5.0R от входа 1-й ноги.`;
+    } else if (/^DCA0$/i.test(id) || /Старт DCA/i.test(cmt)) {
+      main = `Старт новой DCA-корзины (${dirTxt}): базовый ордер 1-й ступени по фильтру тренда (D1 EMA50) / флэта (ADX < 25).`;
+    } else if (/^DCA\d+$/i.test(id)) {
+      const n = id.replace(/\D+/g, '');
+      main = `Страховочный лимитный ордер Усредн. ${n} (сетка DCA): цена отошла против корзины на заданный ATR-шаг — бот добрал позицию, сдвинув среднюю цену и TP ближе к рынку.`;
+    } else if (/SQZ/i.test(cmt)) {
+      main = `Базовый вход (${dirTxt}): выход из сжатия Bollinger/Keltner с ростом импульса Squeeze LinReg и подтверждением тренд-фильтра (EMA200 / D1 EMA50).`;
+    } else if (/UT\+ST/i.test(cmt)) {
+      main = `Базовый вход (${dirTxt}): пробой линии UT Bot Trailing Stop, подтверждённый направлением Supertrend и макро-фильтром EMA200 / D1 EMA50.`;
+    } else if (/^Range/i.test(cmt)) {
+      main = `Контртрендовый вход во флэте (${dirTxt}): ADX < 20, отскок от экстремума Bollinger Bands в сторону глобального тренда D1 EMA50.`;
+    } else if (/^DC\b/i.test(cmt)) {
+      main = `Базовый вход (${dirTxt}): пробой 55-барного канала Donchian в сторону тренда D1 EMA50 / EMA200.`;
+    } else if (/VWMA/i.test(cmt)) {
+      main = `Базовый вход (${dirTxt}): пересечение цены / EMA с объёмно-взвешенной VWMA в сторону макро-тренда EMA200 / D1 EMA50.`;
+    } else if (/NFI/i.test(cmt)) {
+      main = `Базовый вход на откате (${dirTxt}): касание/прокол EMA20 с экстремумом RSI в направлении тренда D1 EMA50 / EMA200.`;
+    } else if (/^BO\b/i.test(cmt)) {
+      main = `Базовый вход (${dirTxt}): закрытие пробило границу каузального конверта Nadaraya-Watson при совпадении с EMA200 / D1 EMA50.`;
+    } else if (/^Ret\b/i.test(cmt)) {
+      main = `Базовый вход по ретесту MA (${dirTxt}): цена вернулась к скользящей средней после отрыва, подтвердив направление по EMA200 / D1 EMA50.`;
+    } else if (/^Brk\b/i.test(cmt)) {
+      main = `Базовый вход по пробою MA (${dirTxt}): закрытие нескольких свечей подряд за скользящей средней в сторону макро-тренда EMA200 / D1 EMA50.`;
+    } else {
+      main = `Открытие позиции ${dirTxt} (${ruTradeTag(id, tr.dir)}) по торговому правилу стратегии «${stratTitle}» на открытии следующего бара после сигнала.`;
+    }
+    const ctx = plotContextAt(res, tr.entryBar, prec, pane ? pane.candles : null);
+    return { main, ctx };
+  }
+  function explainTradeExit(tr) {
+    if (tr._open) {
+      return 'Позиция сейчас открыта и остаётся в рынке. Закроется автоматически при касании красного SL (или безубытка), достижении TP или появлении обратного сигнала.';
+    }
+    const ec = String(tr.exitComment || '').trim();
+    const net = Number(tr.net || 0);
+    if (/^SL P1$/i.test(ec)) {
+      return 'Откат цены задел индивидуальный стоп-лосс только 1-й доливки (SL Дол.1). Основная позиция (Лонг/Шорт) при этом осталась открытой под защитой своего стопа.';
+    }
+    if (/^SL P2$/i.test(ec)) {
+      return 'Откат цены задел индивидуальный стоп-лосс только 2-й доливки (SL Дол.2). Основная позиция при этом не закрывалась.';
+    }
+    if (/^SL$/i.test(ec)) {
+      return net >= 0
+        ? 'Сработал стоп-лосс, заранее перенесённый в безубыток (БУ) после доливки — сделка закрыта в символический плюс/ноль без риска потери капитала.'
+        : 'Цена развернулась и задела базовый стоп-лосс (SL 1-й ноги, расчёт по ATR) — убыток зафиксирован и ограничен по риск-менеджменту.';
+    }
+    if (/^Trail$/i.test(ec)) {
+      return 'Сработал динамический ATR трейлинг-стоп: после выхода в прибыль стоп тянулся за экстремумом и зафиксировал движение на откате.';
+    }
+    if (/^TP1$/i.test(ec)) return 'Достигнут уровень частичного тейк-профита TP1.';
+    if (/^TP$/i.test(ec)) return 'Цена достигла целевого уровня тейк-профита (TP).';
+    if (/^TP DCA$/i.test(ec)) return 'Цена дошла до линии общего тейк-профита сетки от средней цены входа — вся DCA-корзина закрыта с прибылью.';
+    if (/^SL Grid$/i.test(ec)) return 'Против движения сработал жёсткий аварийный стоп-лосс всей DCA-корзины для защиты депозита от безоткатного тренда.';
+    if (/^MomExit$/i.test(ec)) return 'Закрытие по классическому правилу Squeeze Momentum: замедление/разворот импульса LinReg.';
+    if (/^UT Exit$/i.test(ec)) return 'Закрытие по обратному пересечению линии UT Bot Trailing Stop.';
+    if (/^DC20 Exit$/i.test(ec)) return 'Закрытие по пробою обратного 20-барного канала Черепах (Donchian Exit).';
+    if (/^Фикс тренда/i.test(ec)) return 'Крупный трендовый профит зафиксирован, включена защитная пауза против боковика.';
+    if (/^reverse by /i.test(ec) || /▲|▼|SQZ|UT\+ST|DC\b|Range|VWMA|NFI|BO\b|Brk\b|Ret\b/i.test(ec)) {
+      return `Появился встречный подтверждённый сигнал стратегии («${ec}») — позиция закрыта перед открытием сделки в обратную сторону.`;
+    }
+    return ec ? `Закрытие по условию стратегии («${ec}»).` : 'Закрытие позиции по правилам стратегии.';
+  }
+  function showTradePop(items, clientX, clientY, pane, idx = 0) {
+    hideTradePop();
+    if (!items || !items.length) return;
+    const activeIdx = Math.max(0, Math.min(items.length - 1, idx));
+    const cur = items[activeIdx], tr = cur.tr, res = cur.res;
+    const prec = pane ? pane.precision() : 2;
+    const fmtDt = (ts) => ts ? fmtTime(ts, { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—';
+    const fmtUsd = (v, sign = false) => {
+      const n = Number(v || 0);
+      const s = sign ? (n > 0 ? '+' : n < 0 ? '−' : '') : (n < 0 ? '−' : '');
+      return s + '$' + Math.abs(n).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    };
+
+    const isExit = cur.kind === 'exit';
+    const dirCls = tr.dir > 0 ? 'up' : 'dn';
+    const tag = ruTradeTag(tr.id, tr.dir);
+    let headBadge = '';
+    if (isExit) {
+      const net = Number(tr.net || 0);
+      const exLbl = ruExitShort(tr.exitComment, net);
+      headBadge = `<span class="${net >= 0 ? 'up' : 'dn'}">● Выход: ${esc(exLbl)} (${fmtUsd(net, true)})</span>`;
+    } else {
+      headBadge = `<span class="${dirCls}">${tr.dir > 0 ? '↑' : '↓'} Вход: ${esc(tag)}</span>`;
+    }
+
+    const tabsHtml = items.length > 1 ? `<div class="trp-tabs">${items.map((it, k) => {
+      const lbl = it.kind === 'exit'
+        ? `● ${ruExitShort(it.tr.exitComment, it.tr.net || 0)} (${Number(it.tr.net || 0) >= 0 ? '+' : ''}${Number(it.tr.net || 0).toFixed(0)}$)`
+        : `${it.tr.dir > 0 ? '↑' : '↓'} ${ruTradeTag(it.tr.id, it.tr.dir)}`;
+      return `<button type="button" class="trp-tab${k === activeIdx ? ' on' : ''}" data-tp-idx="${k}">${esc(lbl)}</button>`;
+    }).join('')}</div>` : '';
+
+    const lastClose = pane && pane.candles.length ? pane.candles[pane.candles.length - 1].close : tr.entryPrice;
+    const openNet = tr._open ? (tr.dir * (lastClose - tr.entryPrice) * tr.qty - (tr.commIn || 0)) : Number(tr.net || 0);
+    const notional = (tr.entryPrice || 1) * (tr.qty || 0);
+    const pnlPct = notional > 0 ? (openNet / notional) * 100 : 0;
+    const netCls = openNet >= 0 ? 'up' : 'dn';
+    const barsHeld = tr._open
+      ? Math.max(0, (res.bars || 0) - 1 - (tr.entryBar || 0))
+      : Math.max(0, (tr.exitBar || 0) - (tr.entryBar || 0));
+    const durStr = tr._open
+      ? `Открыта сейчас · плав. ${fmtUsd(openNet, true)}`
+      : `Закрыта · удержание ${fmtDurSec((tr.exitTime || 0) - (tr.entryTime || 0))} (${barsHeld} бар.)`;
+
+    const entExp = explainTradeEntry(tr, res, cur.title, pane);
+    const exExp = explainTradeExit(tr);
+
+    const el = document.createElement('div');
+    el.id = 'tradePop';
+    el.className = 'trade-pop';
+    el.innerHTML =
+      `<div class="trp-head"><div class="trp-tbox"><div class="trp-title">${headBadge}</div><div class="trp-strat">${esc(cur.title)}</div></div><button type="button" class="trp-close" title="Закрыть (Esc)">✕</button></div>`
+      + tabsHtml
+      + `<div class="trp-status ${tr._open ? 'open' : ''}">${esc(durStr)}</div>`
+      + `<div class="trp-sec"><div class="trp-lbl">Почему открылась</div><div class="trp-txt">${esc(entExp.main)}</div>${entExp.ctx ? `<div class="trp-ctx">${esc(entExp.ctx)}</div>` : ''}</div>`
+      + `<div class="trp-sec"><div class="trp-lbl">${tr._open ? 'Статус и условия выхода' : 'Почему закрылась'}</div><div class="trp-txt">${esc(exExp)}</div></div>`
+      + `<div class="trp-grid">`
+      + `<div class="trp-cell"><span>Вход</span><b>${Number(tr.entryPrice || 0).toFixed(prec)}</b><small>${esc(fmtDt(tr.entryTime))}</small></div>`
+      + `<div class="trp-cell"><span>${tr._open ? 'Тек. цена' : 'Выход'}</span><b>${Number(tr._open ? lastClose : (tr.exitPrice || 0)).toFixed(prec)}</b><small>${esc(tr._open ? 'в рынке' : fmtDt(tr.exitTime))}</small></div>`
+      + `<div class="trp-cell"><span>Итог (P&amp;L)</span><b class="${netCls}">${fmtUsd(openNet, true)}</b><small>${openNet >= 0 ? '+' : '−'}${Math.abs(pnlPct).toFixed(2)}% на ногу</small></div>`
+      + `<div class="trp-cell"><span>Объём</span><b>${Number(tr.qty || 0).toFixed(4)}</b><small>${fmtUsd(notional)}</small></div>`
+      + `<div class="trp-cell"><span>MFE / MAE</span><b><span class="up">+${Number(tr.mfe || 0).toFixed(0)}$</span> / <span class="dn">${Number(tr.mae || 0).toFixed(0)}$</span></b><small>макс. + / − внутри</small></div>`
+      + `<div class="trp-cell"><span>Комиссия</span><b>${fmtUsd(tr._open ? (tr.commIn || 0) : (tr.commission || 0))}</b><small>${esc(cur.sym || '')}</small></div>`
+      + `</div>`;
+
+    document.body.appendChild(el);
+    tradePopEl = el;
+
+    const r = el.getBoundingClientRect();
+    const x = Math.max(8, Math.min(window.innerWidth - r.width - 10, clientX + 12));
+    const y = Math.max(8, Math.min(window.innerHeight - r.height - 10, clientY + 12));
+    el.style.left = x + 'px';
+    el.style.top = y + 'px';
+
+    el.addEventListener('mousedown', (e) => e.stopPropagation());
+    el.addEventListener('pointerdown', (e) => e.stopPropagation());
+    el.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
+    el.querySelector('.trp-close').onclick = hideTradePop;
+    el.querySelectorAll('[data-tp-idx]').forEach((b) => {
+      b.onclick = () => showTradePop(items, clientX, clientY, pane, +b.dataset.tpIdx);
+    });
+  }
+  document.addEventListener('mousedown', (e) => {
+    if (tradePopEl && !tradePopEl.contains(e.target) && !e.target.closest('.pane .cv')) hideTradePop();
+  });
+
   // ---------- Chart pane ----------
   class Pane {
     constructor(host, cfg) {
@@ -855,7 +1072,12 @@
       this.onReopen = () => this.refreshLatest();
       this.onMsg = (m) => this.live(m);
       this.chart.subscribeCrosshairMove((p) => { this.cross(p); this.updatePlusBtn(p); syncCrosshairFrom(this, p); });
-      this.chart.subscribeClick((p) => { if (window.PMTTrade && PMTTrade.isPickingReplay() && p && p.time) PMTTrade.pickReplayBar(this, p.time); });
+      this.chart.subscribeClick((p) => {
+        if (window.PMTTrade && PMTTrade.isPickingReplay() && p && p.time) { PMTTrade.pickReplayBar(this, p.time); return; }
+        if (tool !== 'cursor' || rulerMode || this.indHidden) { hideTradePop(); return; }
+        if (this.dw && p && p.sourceEvent && this.dw.hit(p.sourceEvent)) { hideTradePop(); return; }
+        this.handleTradeMarkerClick(p);
+      });
       this.chart.timeScale().subscribeVisibleLogicalRangeChange((r) => {
         this.updateRtBtn();
         if (r && r.from < 15) this.loadOlder();
@@ -1191,6 +1413,7 @@
       this.cross(null);
     }
     async load() {
+      hideTradePop();
       this.replay = null;
       this.unsubscribe(); this.dw.setKey(this.cfg.category + ':' + this.cfg.symbol); this.candles = []; this.exhausted = false; this.loading = false; this.loadEl.textContent = 'загрузка…';
       for (const st of Object.values(this.mql || {})) { st.key = ''; st.res = null; st.busy = false; }
@@ -1654,6 +1877,79 @@
         this.subPovs.push(sub);
       }
       return sep ? 'sep' : null;
+    }
+    handleTradeMarkerClick(p) {
+      if (!p || !p.point || !this.main || !this.candles.length) { hideTradePop(); return; }
+      const ts = this.chart.timeScale();
+      const px = p.point.x, py = p.point.y;
+      const candleAt = (tSec) => {
+        const c = this.candles;
+        let lo = 0, hi = c.length - 1;
+        while (lo < hi) { const m = (lo + hi + 1) >> 1; if (c[m].time <= tSec) lo = m; else hi = m - 1; }
+        return c[lo] && Math.abs(c[lo].time - tSec) <= this.tfSec() ? c[lo] : null;
+      };
+      const coordOf = (tSec, price, yOff) => {
+        let x = null;
+        try { x = ts.timeToCoordinate(tSec); } catch { /* fallback */ }
+        if (x === null && this.dw) {
+          try { x = ts.logicalToCoordinate(this.dw.tToL(tSec) + this.dw.off()); } catch { /* ignore */ }
+        }
+        let y = null;
+        try { y = this.main.priceToCoordinate(price); } catch { /* ignore */ }
+        if (x === null || y === null) return null;
+        return { x, y: y + yOff };
+      };
+
+      const hits = [], seen = new Set();
+      for (const inst of this.cfg.indicators) {
+        if (inst.type !== 'mql' || inst.visible === false) continue;
+        const st = this.mqlSt(inst), res = st && st.res;
+        if (!res || !res.strategy) continue;
+        const title = (res.info && res.info.title) || inst.name || 'Стратегия';
+        const sym = this.cfg.symbol;
+        const closed = res.strategy.trades || [];
+        const open = res.strategy.openTrades || [];
+
+        for (const t of closed) {
+          const kcEn = candleAt(t.entryTime);
+          const pyEn = kcEn ? (t.dir > 0 ? kcEn.low : kcEn.high) : t.entryPrice;
+          const ptEn = coordOf(t.entryTime, pyEn, t.dir > 0 ? 16 : -16);
+          if (ptEn && Math.abs(ptEn.x - px) <= 24 && Math.abs(ptEn.y - py) <= 34) {
+            const key = `en:${inst.uid}:${t.id}:${t.entryTime}:${t.entryPrice}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              hits.push({ kind: 'entry', tr: t, res, title, sym, d: Math.hypot(ptEn.x - px, (ptEn.y - py) * 0.7) });
+            }
+          }
+          const kcEx = candleAt(t.exitTime);
+          const pyEx = kcEx ? (t.dir > 0 ? kcEx.high : kcEx.low) : t.exitPrice;
+          const ptEx = coordOf(t.exitTime, pyEx, t.dir > 0 ? -16 : 16);
+          if (ptEx && Math.abs(ptEx.x - px) <= 24 && Math.abs(ptEx.y - py) <= 34) {
+            const key = `ex:${inst.uid}:${t.id}:${t.exitTime}:${t.exitPrice}:${t.net}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              hits.push({ kind: 'exit', tr: t, res, title, sym, d: Math.hypot(ptEx.x - px, (ptEx.y - py) * 0.7) });
+            }
+          }
+        }
+        for (const o of open) {
+          const kcOp = candleAt(o.time);
+          const pyOp = kcOp ? (o.dir > 0 ? kcOp.low : kcOp.high) : o.price;
+          const ptOp = coordOf(o.time, pyOp, o.dir > 0 ? 16 : -16);
+          if (ptOp && Math.abs(ptOp.x - px) <= 24 && Math.abs(ptOp.y - py) <= 34) {
+            const key = `op:${inst.uid}:${o.id}:${o.time}:${o.price}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              const tr = { ...o, _open: true, entryTime: o.time, entryPrice: o.price, entryBar: o.bar };
+              hits.push({ kind: 'entry', tr, res, title, sym, d: Math.hypot(ptOp.x - px, (ptOp.y - py) * 0.7) });
+            }
+          }
+        }
+      }
+      if (!hits.length) { hideTradePop(); return; }
+      hits.sort((a, b) => a.d - b.d);
+      const rc = this.cv.getBoundingClientRect();
+      showTradePop(hits.slice(0, 6), rc.left + px, rc.top + py, this, 0);
     }
     hitIndicator(x, y) {
       if (!this.chart || !this.ind.length) return null;
@@ -3753,6 +4049,7 @@ if showLabels and ta.crossunder(close, ma)
       redo: () => { if (panes[active] && !panes[active].dw.redo()) PMTUx.toast('Нечего повторять'); },
       clone: () => { panes[active] && panes[active].dw.cloneSelected(); },
       onEsc: () => {
+        hideTradePop();
         if (rulerMode) setRuler(false);
         panes.forEach((p) => { p.dw.cancel(); p.ruler.clear(); });
         setTool('cursor');
