@@ -782,16 +782,16 @@
       || shapes.some((s) => /^DCA/i.test(String(s.text || '')));
 
     const markerRows = [
-      `<tr><td><span class="sh-sym"><span class="up">▲</span>/<span class="dn">▼</span></span></td><td>Сигнал индикатора</td><td>Стрелка от скрипта. Новая сделка открывается только если нет позиции в ту же сторону и нет паузы.</td></tr>`,
-      `<tr><td><span class="sh-sym"><span class="up">↑</span>/<span class="dn">↓</span></span></td><td>Вход в сделку</td><td>Реальное открытие базовой позиции на следующем баре (подпись Long / Short / DCA0).</td></tr>`,
+      `<tr><td><span class="sh-sym"><span class="up">↑</span> Лонг / <span class="dn">↓</span> Шорт</span></td><td>Вход в сделку</td><td>Открытие основной позиции (1-я нога) на следующем баре после сигнала.</td></tr>`,
     ];
     if (hasPyr) {
-      markerRows.push(`<tr><td><span class="sh-sym"><span class="up">↑</span> Pyr</span></td><td>Доливка пирамидинга</td><td>Увеличение позиции по тренду (Pyr1/Pyr2) при достижении +2.5R / +5R.</td></tr>`);
+      markerRows.push(`<tr><td><span class="sh-sym"><span class="up">↑</span> Доливка 1 / 2</span></td><td>Пирамидинг</td><td>Авто-доливка по тренду (+50% на +2.5R / +5R); стоп 1-й ноги переносится в безубыток (БУ).</td></tr>`);
     }
     if (hasDca) {
-      markerRows.push(`<tr><td><span class="sh-sym"><span class="up">↑</span> DCA</span></td><td>Ордер сетки DCA</td><td>Страховочный лимитный ордер (DCA1..DCA5) при движении цены против корзины.</td></tr>`);
+      markerRows.push(`<tr><td><span class="sh-sym"><span class="up">↑</span> Старт / Усредн.</span></td><td>Ордер сетки DCA</td><td>Базовый вход (Старт DCA) и страховочные лимитные ордера усреднения (Усредн. 1..5).</td></tr>`);
     }
-    markerRows.push(`<tr><td><span class="sh-sym"><span class="up">●</span>/<span class="dn">●</span> $</span></td><td>Выход из сделки</td><td>Точка закрытия ноги (по SL, TP или перевороту) с чистым P&amp;L в $ после комиссии.</td></tr>`);
+    markerRows.push(`<tr><td><span class="sh-sym"><span class="up">●</span>/<span class="dn">●</span> SL · БУ · TP</span></td><td>Выход / стоп</td><td>Закрытие позиции или отдельной доливки с чистым P&amp;L в $ (если выбило SL Дол.1 — основной Лонг/Шорт продолжает работать!).</td></tr>`);
+    markerRows.push(`<tr><td><span class="sh-sym"><span class="up">▲</span>/<span class="dn">▼</span></span></td><td>Сырые сигналы</td><td>Сырые сигналы индикатора (по умолчанию скрыты; включаются в ⚙ → Визуализация).</td></tr>`);
 
     return `<div class="sh-legend" data-sh-leg="${esc(inst.uid)}">`
       + `<div><div class="sh-leg-h">Как работает</div><p class="sh-leg-p">${esc(summary)}</p></div>`

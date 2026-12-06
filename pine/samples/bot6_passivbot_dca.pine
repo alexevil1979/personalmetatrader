@@ -33,7 +33,7 @@ cdBars = input.int(4, "Пауза после закрытия корзины (б
 
 showEma = input.bool(true, "Показывать EMA20 и D1 EMA50", group="Визуализация")
 showLevels = input.bool(true, "Показывать среднюю цену, TP и след. DCA", group="Визуализация")
-showSignals = input.bool(true, "Показывать маркеры старта корзины", group="Визуализация")
+showSignals = input.bool(false, "Показывать сырые маркеры старта DCA (в т.ч. без входа)", group="Визуализация")
 
 // ==========================================
 // РАСПАКОВКА ПРЕСЕТОВ

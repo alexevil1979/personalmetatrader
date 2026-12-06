@@ -1,6 +1,39 @@
 'use strict';
 // Broker emulator for Pine strategies. No look-ahead: orders issued on bar i fill on bar i+1 (market at the open),
 // stop/limit/trailing orders are walked along the bar's OHLC path (open closer to high -> O,H,L,C else O,L,H,C).
+// Russian labels for chart shapes (keep internal rec.id and rec.exitComment untouched for tables/metrics).
+function ruEntryLabel(id, dir) {
+  const s = String(id ?? '');
+  if (/^Long$/i.test(s)) return 'Лонг';
+  if (/^Short$/i.test(s)) return 'Шорт';
+  let m = /^Pyr(\d+)[LS]?$/i.exec(s);
+  if (m) return 'Доливка ' + m[1];
+  if (/^DCA0$/i.test(s)) return 'Старт DCA';
+  m = /^DCA(\d+)$/i.exec(s);
+  if (m) return 'Усредн. ' + m[1];
+  return s || (dir > 0 ? 'Лонг' : 'Шорт');
+}
+
+function ruExitLabel(comment, net) {
+  const c = String(comment || '').trim();
+  let tag = '';
+  if (/^SL P1$/i.test(c)) tag = 'SL Дол.1';
+  else if (/^SL P2$/i.test(c)) tag = 'SL Дол.2';
+  else if (/^SL$/i.test(c)) tag = net >= 0 ? 'БУ' : 'SL';
+  else if (/^Trail$/i.test(c)) tag = net >= 0 ? 'Трейл+' : 'Трейл';
+  else if (/^TP1$/i.test(c)) tag = 'TP1';
+  else if (/^TP$/i.test(c)) tag = 'TP';
+  else if (/^TP DCA$/i.test(c)) tag = 'TP сетки';
+  else if (/^SL Grid$/i.test(c)) tag = 'SL сетки';
+  else if (/^MomExit$/i.test(c)) tag = 'Выход';
+  else if (/^UT Exit$/i.test(c)) tag = 'Выход UT';
+  else if (/^DC20 Exit$/i.test(c)) tag = 'Выход DC';
+  else if (/^reverse by /i.test(c)) tag = 'Переворот';
+  else if (c && c.length <= 12) tag = c;
+  const amt = (net >= 0 ? '+' : '') + (Math.abs(net) >= 100 ? net.toFixed(0) : net.toFixed(2)) + '$';
+  return tag ? `${tag} ${amt}` : amt;
+}
+
 class Broker {
   constructor(P, cfg) {
     this.P = P; this.cfg = cfg; this.orders = []; this.exits = new Map(); this.open = []; this.closed = [];
@@ -83,7 +116,7 @@ class Broker {
       };
       this.closed.push(rec);
       const col = net >= 0 ? '#089981' : '#F23645';
-      this.P.out.shapes.push({ bar: i, style: 'circle', location: t.dir > 0 ? 'abovebar' : 'belowbar', color: col, text: (net >= 0 ? '+' : '') + net.toFixed(2), textcolor: '#d1d4dc', size: 'tiny' });
+      this.P.out.shapes.push({ bar: i, style: 'circle', location: t.dir > 0 ? 'abovebar' : 'belowbar', color: col, text: ruExitLabel(comment, net), textcolor: '#d1d4dc', size: 'tiny' });
       this.P.out.lines.push({ id: this.P.out.lines.length, x1: t.bar, y1: t.price, x2: i, y2: price, xloc: 'bar_index', extend: 'none', color: col, style: 'dashed', width: 1, bar: i, deleted: false });
       t.commIn -= cIn; t.qty -= q;
     }
@@ -92,7 +125,7 @@ class Broker {
   openTrade(o, price, i) {
     const cm = this.commission(price, o.qty); this.cash -= cm;
     this.open.push({ id: o.id, dir: o.dir, qty: o.qty, price, bar: i, time: this.C.time.arr[i] / 1000, comment: o.comment, commIn: cm, mfe: 0, mae: 0, trails: {} });
-    this.P.out.shapes.push({ bar: i, style: o.dir > 0 ? 'arrowup' : 'arrowdown', location: o.dir > 0 ? 'belowbar' : 'abovebar', color: o.dir > 0 ? '#089981' : '#F23645', text: String(o.id ?? ''), textcolor: '#d1d4dc', size: 'tiny' });
+    this.P.out.shapes.push({ bar: i, style: o.dir > 0 ? 'arrowup' : 'arrowdown', location: o.dir > 0 ? 'belowbar' : 'abovebar', color: o.dir > 0 ? '#089981' : '#F23645', text: ruEntryLabel(o.id, o.dir), textcolor: '#d1d4dc', size: 'tiny' });
   }
   execute(o, rawPrice, i) {
     const market = o.limit === undefined, price = this.fillPrice(o.dir, rawPrice, market || o.stop !== undefined);

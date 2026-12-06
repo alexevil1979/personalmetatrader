@@ -60,7 +60,7 @@ tp1MoveBe = input.bool(false, "Переносить SL 1-й ноги в БУ п�
 showBands = input.bool(true, "Показывать границы NWE и среднюю", group="Визуализация")
 showEma = input.bool(true, "Показывать EMA200 и D1 EMA", group="Визуализация")
 showLevels = input.bool(true, "Показывать SL ног и уровни доливок", group="Визуализация")
-showSignals = input.bool(true, "Показывать стрелки сигналов", group="Визуализация")
+showSignals = input.bool(false, "Показывать сырые сигналы индикатора (в т.ч. без входа)", group="Визуализация")
 
 // ==========================================
 // РАСПАКОВКА ПРЕСЕТОВ
@@ -263,6 +263,16 @@ if curDir != 0
             if not na(sl2)
                 sl2 := posDir > 0 ? math.max(sl2, avgBe) : math.min(sl2, avgBe)
 
+    if strategy.opentrades < prevOpenCnt
+        if strategy.opentrades <= 1
+            sl1 := na
+            sl2 := na
+        else
+            if not na(sl2) and ((posDir > 0 and low <= sl2) or (posDir < 0 and high >= sl2))
+                sl2 := na
+            else if not na(sl1) and ((posDir > 0 and low <= sl1) or (posDir < 0 and high >= sl1))
+                sl1 := na
+
     prevOpenCnt := strategy.opentrades
     bestPx := posDir > 0 ? math.max(bestPx, high) : math.min(bestPx, low)
 
@@ -369,7 +379,8 @@ plot(showBands ? out : na, "NWE Средняя", color=#787b86, linewidth=1)
 plot(showEma and effEmaLen > 0 ? emaVal : na, "EMA200", color=#ff9800, linewidth=1)
 plot(showEma and effD1EmaLen > 0 ? d1Ema : na, "D1 EMA50", color=#ab47bc, linewidth=1)
 plot(showLevels and curDir != 0 ? sl0 : na, "SL 1-й ноги", color=#ef5350, linewidth=2)
-plot(showLevels and curDir != 0 and pyrStage >= 1 ? sl1 : na, "SL доливки 1", color=#ff7043, linewidth=1)
+plot(showLevels and curDir != 0 ? sl1 : na, "SL доливки 1", color=#ff7043, linewidth=1)
+plot(showLevels and curDir != 0 ? sl2 : na, "SL доливки 2", color=#ffab91, linewidth=1)
 plot(showLevels and curDir != 0 ? pyrTrigPx : na, "Уровень пирамидинга", color=#ff9800, linewidth=1)
 plotshape(showSignals and sigOk and sig == 1, "Вход ▲", shape.triangleup, location.belowbar, #26a69a)
 plotshape(showSignals and sigOk and sig == -1, "Вход ▼", shape.triangledown, location.abovebar, #ef5350)
