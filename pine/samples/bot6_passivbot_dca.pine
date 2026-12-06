@@ -1,0 +1,210 @@
+//@version=5
+strategy("Bot 6: Passivbot Adaptive Grid/DCA", overlay=true, pyramiding=6, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055, max_bars_back=500)
+
+// ==========================================
+// ПРЕСЕТЫ BOT 6 (PASSIVBOT ADAPTIVE DCA)
+// ==========================================
+preset = input.string("D1-Тренд DCA (H1): Лимит-сетка 1.5×ATR · 5 ордеров · TP 1.5% · SL 12%", "Готовый пресет", options=[
+  "Ручной (параметры ниже)",
+  "D1-Тренд DCA (H1): Лимит-сетка 1.5×ATR · 5 ордеров · TP 1.5% · SL 12%",
+  "Флэт-Сейф DCA (H1): Только ADX<25 · 4 ордера · TP 1.2% · SL 10%",
+  "Классика Long-Only DCA (Без SL — высокий риск сетки)"
+], group="Пресет")
+
+// ==========================================
+// ПАРАМЕТРЫ СЕТКИ И УСРЕДНЕНИЯ (DCA)
+// ==========================================
+basePct = input.float(15.0, "Базовый 1-й ордер (% от капитала)", minval=2.0, maxval=100.0, step=1.0, group="Сетка Passivbot DCA")
+maxDca = input.int(5, "Макс. страховочных DCA ордеров", minval=1, maxval=5, group="Сетка Passivbot DCA")
+stepMult = input.float(1.35, "Множитель объёма следующего DCA", minval=1.0, maxval=2.5, step=0.05, group="Сетка Passivbot DCA")
+gridAtr = input.float(1.5, "Шаг сетки (× ATR)", minval=0.5, maxval=6.0, step=0.25, group="Сетка Passivbot DCA")
+tpPct = input.float(1.5, "Тейк-профит от средней цены (%)", minval=0.3, maxval=10.0, step=0.1, group="Сетка Passivbot DCA")
+hardSlPct = input.float(12.0, "Жёсткий SL всей корзины (%, 0 = выкл)", minval=0.0, maxval=50.0, step=1.0, group="Сетка Passivbot DCA")
+maxLev = input.float(2.5, "Макс. суммарное плечо корзины", minval=0.5, maxval=10.0, step=0.5, group="Сетка Passivbot DCA")
+
+// ==========================================
+// ФИЛЬТРЫ ВХОДА ДЛЯ СЕТКИ
+// ==========================================
+d1EmaLen = input.int(50, "D1 EMA тренд-фильтр (0 = выкл)", minval=0, maxval=300, step=5, group="Фильтры сетки")
+longOnly = input.bool(false, "Только Long (Классика без шорта)", group="Фильтры сетки")
+adxMax = input.float(0.0, "Макс. ADX для входа (0 = без ограничений)", minval=0.0, maxval=50.0, step=1.0, group="Фильтры сетки")
+atrLen = input.int(14, "Период ATR", minval=2, maxval=100, group="Фильтры сетки")
+cdBars = input.int(4, "Пауза после закрытия корзины (баров)", minval=0, maxval=48, group="Фильтры сетки")
+
+showEma = input.bool(true, "Показывать EMA20 и D1 EMA50", group="Визуализация")
+showLevels = input.bool(true, "Показывать среднюю цену, TP и след. DCA", group="Визуализация")
+showSignals = input.bool(true, "Показывать маркеры старта корзины", group="Визуализация")
+
+// ==========================================
+// РАСПАКОВКА ПРЕСЕТОВ
+// ==========================================
+bool isTrd  = preset == "D1-Тренд DCA (H1): Лимит-сетка 1.5×ATR · 5 ордеров · TP 1.5% · SL 12%"
+bool isFlat = preset == "Флэт-Сейф DCA (H1): Только ADX<25 · 4 ордера · TP 1.2% · SL 10%"
+bool isCls  = preset == "Классика Long-Only DCA (Без SL — высокий риск сетки)"
+bool anyP   = isTrd or isFlat or isCls
+
+float effBasePct  = isFlat ? 15.0 : isCls ? 12.0 : anyP ? 15.0 : basePct
+int effMaxDca     = isFlat ? 4 : anyP ? 5 : maxDca
+float effStepMult = isFlat ? 1.3 : anyP ? 1.35 : stepMult
+float effGridAtr  = isTrd ? 1.5 : isFlat ? 1.5 : isCls ? 2.0 : gridAtr
+float effTpPct    = isFlat ? 1.2 : isCls ? 1.5 : isTrd ? 1.5 : tpPct
+float effSlPct    = isTrd ? 12.0 : isFlat ? 10.0 : isCls ? 0.0 : hardSlPct
+float effMaxLev   = isCls ? 3.0 : anyP ? 2.5 : maxLev
+
+int effD1Len      = (isTrd or isFlat) ? 50 : isCls ? 0 : d1EmaLen
+bool effLongOnly  = isCls ? true : (isTrd or isFlat) ? false : longOnly
+float effAdxMax   = isFlat ? 25.0 : (isTrd or isCls) ? 0.0 : adxMax
+int effAtrLen     = anyP ? 14 : atrLen
+int effCdBars     = isCls ? 2 : anyP ? 4 : cdBars
+
+// ==========================================
+// ИНДИКАТОРЫ (ATR, RSI, ADX, EMA20, D1 EMA50)
+// ==========================================
+float atrVal = ta.atr(effAtrLen)
+float ema20 = ta.ema(close, 20)
+float rsiVal = ta.rsi(close, 14)
+[diP, diM, adxVal] = ta.dmi(14, 14)
+
+[d1Close, d1Time] = request.security(syminfo.tickerid, "D", [close, time], lookahead=barmerge.lookahead_off)
+var float d1Ema = na
+var int prevD1Time = na
+if not na(d1Close) and (na(prevD1Time) or d1Time != prevD1Time)
+    prevD1Time := d1Time
+    float kd = 2.0 / (math.max(1, effD1Len) + 1.0)
+    d1Ema := na(d1Ema) ? d1Close : (d1Ema + kd * (d1Close - d1Ema))
+
+// ==========================================
+// УПРАВЛЕНИЕ КОРЗИНОЙ DCA
+// ==========================================
+var bool inPos = false
+var int posDir = 0
+var int dcaCount = 0
+var int prevOpenCnt = 0
+var float baseQty = 0.0
+var float curAtr = na
+var float pendAtr = na
+var float lastFillPx = na
+var int barsSinceExit = 100
+
+int curDir = strategy.position_size > 0 ? 1 : strategy.position_size < 0 ? -1 : 0
+
+if inPos and (curDir == 0 or curDir != posDir)
+    inPos := false
+    posDir := 0
+    dcaCount := 0
+    prevOpenCnt := 0
+    baseQty := 0.0
+    curAtr := na
+    lastFillPx := na
+    barsSinceExit := 0
+    strategy.cancel_all()
+else if curDir == 0
+    barsSinceExit += 1
+
+float avgPxVis = na
+float tpPxVis = na
+float nextDcaVis = na
+float hardSlVis = na
+
+if curDir != 0
+    if not inPos
+        inPos := true
+        posDir := curDir
+        dcaCount := 0
+        baseQty := math.abs(strategy.opentrades.size(0))
+        lastFillPx := strategy.opentrades.entry_price(0)
+        curAtr := na(pendAtr) ? atrVal : pendAtr
+        prevOpenCnt := strategy.opentrades
+
+    if strategy.opentrades > prevOpenCnt
+        int newIdx = strategy.opentrades - 1
+        lastFillPx := strategy.opentrades.entry_price(newIdx)
+        dcaCount := math.min(effMaxDca, dcaCount + 1)
+        strategy.cancel("DCA" + str.tostring(dcaCount))
+    prevOpenCnt := strategy.opentrades
+
+    float avgPx = na(strategy.position_avg_price) ? lastFillPx : strategy.position_avg_price
+    float tpPx = avgPx * (1.0 + posDir * (effTpPct / 100.0))
+    float slPx = effSlPct > 0.0 ? avgPx * (1.0 - posDir * (effSlPct / 100.0)) : na
+
+    avgPxVis := avgPx
+    tpPxVis := tpPx
+    hardSlVis := slPx
+
+    // Привязываем TP/SL к каждому открытому ордеру корзины DCA0..DCA5
+    for k = 0 to 5
+        if k <= dcaCount
+            string dId = "DCA" + str.tostring(k)
+            string xId = "Ex" + str.tostring(k)
+            if not na(slPx)
+                strategy.exit(xId, dId, limit=tpPx, stop=slPx, comment_profit="TP DCA", comment_loss="SL Grid")
+            else
+                strategy.exit(xId, dId, limit=tpPx, comment_profit="TP DCA")
+
+    // Выставление следующего страховочного лимитного ордера DCA
+    if dcaCount < effMaxDca and not na(curAtr) and curAtr > 0.0 and not na(lastFillPx) and strategy.equity > 0.0
+        float stepDist = math.max(effGridAtr * curAtr, lastFillPx * 0.008) * (1.0 + 0.2 * dcaCount)
+        float nextPx = posDir > 0 ? lastFillPx - stepDist : lastFillPx + stepDist
+        if nextPx > 0.0
+            nextDcaVis := nextPx
+            float curPos = math.abs(strategy.position_size)
+            float availQ = math.max(0.0, (strategy.equity * effMaxLev) / nextPx - curPos)
+            float wantQ = baseQty * math.pow(effStepMult, dcaCount + 1)
+            float dcaQ = math.min(wantQ, availQ)
+            if dcaQ > 0.000001
+                string nxtId = "DCA" + str.tostring(dcaCount + 1)
+                if posDir > 0
+                    if nextPx < close
+                        strategy.entry(nxtId, strategy.long, qty=dcaQ, limit=nextPx, comment="DCA " + str.tostring(dcaCount + 1))
+                    else
+                        strategy.entry(nxtId, strategy.long, qty=dcaQ, comment="DCA " + str.tostring(dcaCount + 1))
+                else
+                    if nextPx > close
+                        strategy.entry(nxtId, strategy.short, qty=dcaQ, limit=nextPx, comment="DCA " + str.tostring(dcaCount + 1))
+                    else
+                        strategy.entry(nxtId, strategy.short, qty=dcaQ, comment="DCA " + str.tostring(dcaCount + 1))
+else
+    strategy.cancel_all()
+
+// ==========================================
+// СТАРТ НОВОЙ КОРЗИНЫ DCA
+// ==========================================
+bool adxOk = effAdxMax <= 0.0 or (not na(adxVal) and adxVal < effAdxMax)
+bool d1LongOk = effD1Len == 0 or na(d1Ema) or close > d1Ema
+bool d1ShortOk = effD1Len == 0 or na(d1Ema) or close < d1Ema
+
+bool startLong = curDir == 0 and barsSinceExit >= effCdBars and adxOk and d1LongOk and not na(atrVal) and atrVal > 0.0 and (isCls or (not na(rsiVal) and (isFlat ? (low <= ema20 or rsiVal < 48.0) : rsiVal < 62.0)))
+bool startShort = curDir == 0 and not effLongOnly and barsSinceExit >= effCdBars and adxOk and d1ShortOk and not na(atrVal) and atrVal > 0.0 and not na(rsiVal) and (isFlat ? (high >= ema20 or rsiVal > 52.0) : rsiVal > 38.0)
+
+int startSig = startLong and not startShort ? 1 : startShort and not startLong ? -1 : 0
+
+if startSig != 0 and strategy.equity > 0.0
+    float initQ = (strategy.equity * (effBasePct / 100.0)) / close
+    if initQ > 0.000001
+        pendAtr := atrVal
+        float initTp = close * (1.0 + startSig * (effTpPct / 100.0))
+        float initSl = effSlPct > 0.0 ? close * (1.0 - startSig * (effSlPct / 100.0)) : na
+        if startSig > 0
+            strategy.entry("DCA0", strategy.long, qty=initQ, comment="Старт DCA ▲")
+            if not na(initSl)
+                strategy.exit("Ex0", "DCA0", limit=initTp, stop=initSl, comment_profit="TP DCA", comment_loss="SL Grid")
+            else
+                strategy.exit("Ex0", "DCA0", limit=initTp, comment_profit="TP DCA")
+        else
+            strategy.entry("DCA0", strategy.short, qty=initQ, comment="Старт DCA ▼")
+            if not na(initSl)
+                strategy.exit("Ex0", "DCA0", limit=initTp, stop=initSl, comment_profit="TP DCA", comment_loss="SL Grid")
+            else
+                strategy.exit("Ex0", "DCA0", limit=initTp, comment_profit="TP DCA")
+
+// ==========================================
+// ВИЗУАЛИЗАЦИЯ НА ГРАФИКЕ
+// ==========================================
+plot(showEma ? ema20 : na, "EMA20", color=#26a69a, linewidth=1)
+plot(showEma and effD1Len > 0 ? d1Ema : na, "D1 EMA50", color=#ab47bc, linewidth=2)
+plot(showLevels and curDir != 0 ? avgPxVis : na, "Средняя корзины", color=#2962ff, linewidth=2)
+plot(showLevels and curDir != 0 ? tpPxVis : na, "TP корзины", color=#26a69a, linewidth=2)
+plot(showLevels and curDir != 0 ? nextDcaVis : na, "Следующий DCA", color=#ff9800, linewidth=1)
+plot(showLevels and curDir != 0 and not na(hardSlVis) ? hardSlVis : na, "Жёсткий SL корзины", color=#ef5350, linewidth=2)
+plotshape(showSignals and startSig == 1, "Старт DCA ▲", shape.triangleup, location.belowbar, #26a69a)
+plotshape(showSignals and startSig == -1, "Старт DCA ▼", shape.triangledown, location.abovebar, #ef5350)
