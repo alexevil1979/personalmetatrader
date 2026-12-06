@@ -204,10 +204,10 @@ final class Market
         return ($v !== false && $v !== null) ? intdiv((int) $v, 1000) : null;
     }
 
-    /** All tickers of a category, cached 2s. Keyed by symbol. */
+    /** All tickers of a category, cached 15s (with 10m stale fallback). Keyed by symbol. */
     public static function tickers(string $category): array
     {
-        return Cache::remember("tickers:$category", 2, function () use ($category) {
+        return Cache::rememberWithStale("tickers:$category", 15, 600, function () use ($category) {
             $r = Client::get('/v5/market/tickers', ['category' => $category]);
             $out = [];
             foreach ($r['list'] ?? [] as $t) {

@@ -77,6 +77,9 @@ final class Api
                 self::out(['error' => 'unauthorized'], 401);
                 return;
             }
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
             self::dispatch($path, $method, $user);
         } catch (InvalidArgumentException $e) {
             self::out(['error' => $e->getMessage()], 400);
@@ -90,7 +93,13 @@ final class Api
     {
         if ($path === '/api/auth/me') {
             $u = Auth::user();
-            self::out(['user' => $u, 'csrf' => Auth::csrf(), 'registration' => Auth::registrationOpen(), 'firstUser' => Auth::userCount() === 0]);
+            $csrf = Auth::csrf();
+            $reg = Auth::registrationOpen();
+            $first = Auth::userCount() === 0;
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_write_close();
+            }
+            self::out(['user' => $u, 'csrf' => $csrf, 'registration' => $reg, 'firstUser' => $first]);
             return;
         }
         if ($method !== 'POST') {

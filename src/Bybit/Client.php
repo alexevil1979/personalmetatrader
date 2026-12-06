@@ -12,11 +12,12 @@ final class Client
     public static function get(string $path, array $query = []): array
     {
         $url = rtrim(Env::get('BYBIT_REST', 'https://api.bybit.com'), '/') . $path . '?' . http_build_query($query);
-        for ($attempt = 0; $attempt < 3; $attempt++) {
+        for ($attempt = 0; $attempt < 2; $attempt++) {
             $ch = curl_init($url);
             curl_setopt_array($ch, [
                 CURLOPT_RETURNTRANSFER => true,
-                CURLOPT_TIMEOUT => 10,
+                CURLOPT_ENCODING => '',
+                CURLOPT_TIMEOUT => 15,
                 CURLOPT_CONNECTTIMEOUT => 5,
                 CURLOPT_HTTPHEADER => ['Accept: application/json'],
             ]);
@@ -25,7 +26,7 @@ final class Client
             curl_close($ch);
             // 403/429 = rate limit; back off and retry
             if ($code === 429 || $code === 403 || $body === false) {
-                usleep(400000 * ($attempt + 1));
+                usleep(300000 * ($attempt + 1));
                 continue;
             }
             $j = json_decode((string) $body, true);
@@ -59,6 +60,7 @@ final class Client
         $ch = curl_init($url);
         curl_setopt_array($ch, [
             CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_ENCODING => '',
             CURLOPT_TIMEOUT => 10,
             CURLOPT_CONNECTTIMEOUT => 5,
             CURLOPT_HTTPHEADER => [
