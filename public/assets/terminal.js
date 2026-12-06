@@ -719,6 +719,88 @@
     },
   };
 
+  // ---------- Strategy HUD Legend Guides ----------
+  const STRAT_GUIDES = [
+    { re: /Bot 1|Squeeze Momentum/i, summary: 'Выход из сжатия Боллинджера (BB внутри Keltner) + импульс LinReg; вход только по тренду D1 EMA50 + EMA200; SL 3.5×ATR, доливки пирамидинга +50% на +2.5R и +5R с переносом SL 1-й ноги в БУ; пауза 7 дней после крупного профита ≥ 3R.', tune: 'slAtr, sqzWin, d1EmaLen, pyr1R / pyr2R, cdWinHrs' },
+    { re: /Bot 2|UT Bot/i, summary: 'Пробой ATR-трейлинг стопа UT Bot (key=4), подтверждённый направлением Supertrend(3,10) и макро-фильтром D1 EMA50 + EMA200; SL 3.5×ATR, пирамидинг 2× и 7-дневная пауза.', tune: 'keyVal (3 — чаще, 4 — чище), stMult, slAtr, cdWinHrs' },
+    { re: /Bot 3|Donchian/i, summary: 'Пробой 55-барного канала Donchian в тренде + отскоки от Bollinger Bands во флэте (ADX < 20), фильтр D1 EMA50 + EMA200, SL 3.5×ATR и пирамидинг 2×.', tune: 'dcLen, useHybrid, adxMax, slAtr' },
+    { re: /Bot 4|Jesse|VWMA/i, summary: 'Пересечение цены/EMA50 с объёмно-взвешенной VWMA 50 по тренду D1 EMA50 + EMA200, SL 3.5×ATR, пирамидинг 2× + пауза 7д (особенно стабилен на H4).', tune: 'vwmaLen, slAtr, riskPct' },
+    { re: /Bot 5|NFI Lite/i, summary: 'Контртрендовые откаты к EMA20 с перепроданностью/перекупленностью RSI в направлении D1 EMA50 + EMA200, SL 3.5×ATR и пирамидинг 2×.', tune: 'rsiLo (выше 42–45 = больше сделок), midLen, slAtr' },
+    { re: /Bot 6|Passivbot/i, summary: 'Лимитная DCA-сетка до 5 страховочных ордеров с шагом 1.5×ATR и множителем объёма 1.35×, общий TP 1.5% от средней цены корзины и жёсткий SL 12% (по тренду D1 EMA50 или во флэте ADX < 25).', tune: 'gridAtr, tpPct, hardSlPct, maxDca, adxMax' },
+    { re: /Nadaraya-Watson.*v2/i, summary: 'Каузальный (без перерисовки) пробой границ конверта Nadaraya-Watson по D1 EMA50 + EMA200, SL 3.5×ATR, пирамидинг 2× и анти-мартингейл после прибыльной сделки.', tune: 'hBw, mult, slAtr, pyr1R / pyr2R' },
+    { re: /Nadaraya-Watson/i, summary: 'Базовая стратегия пробоя или отскока от каузальных границ NWE с фильтром тренда и ATR-стопом.', tune: 'hBw, mult, slAtr' },
+    { re: /MA Cross \+ Retest/i, summary: 'Пробой / ретест WMA/EMA с подтверждением закрытием N свечей, фильтром D1 EMA50 + EMA200, SL по ATR, пирамидингом 2× и паузой после крупного профита.', tune: 'len, confirmBars, entryMode, slAtr, cdWinHrs' },
+    { re: /MA Cross Fade/i, summary: 'Контртрендовый вход против пробоя MA со стопом в пунктах/ATR и закрытием по обратной стрелке подтверждения.', tune: 'slPts / slAtr, len' },
+    { re: /Price Channel/i, summary: 'Пробой ценового канала и смена тренда по структуре свечей с HTF-фильтром (H4 + D1 + EMA200) и ATR-трейлингом.', tune: 'length, htfFilter, slAtr, trailActAtr' },
+    { re: /Step Pullback/i, summary: 'Шаговая лимитная стратегия на откатах с динамическим TP, виртуальным/реальным SL, пропуском после убытков и (в v2 PRO) пирамидингом + анти-мартингейлом.', tune: 'stepPts, tpOverPct, slStepPct, skipAfterSl' },
+    { re: /M1 V[1-5]/i, summary: 'Скальпинговая M1-стратегия на импульсах, откатах или возврате к среднему с защитным ATR/процентным SL.', tune: 'параметры в ⚙' },
+  ];
+
+  function describePlot(title) {
+    const t = String(title || '');
+    if (/D1 EMA|D1 Фильтр|D1/i.test(t)) return 'Дневной макро-фильтр тренда (ступеньки = смена дня D1): Long выше, Short ниже';
+    if (/EMA\s*200/i.test(t)) return 'Трендовый фильтр на текущем ТФ (Long выше, Short ниже)';
+    if (/SL 1-й ноги|^SL$/i.test(t)) return 'Стоп-лосс базовой позиции (при доливке подтягивается в безубыток)';
+    if (/SL доливки/i.test(t)) return 'Индивидуальный стоп-лосс доливки пирамидинга';
+    if (/Уровень пирамидинга|Ур\.\s*доливки/i.test(t)) return 'Целевая цена для автоматической доливки по тренду (+2.5R / +5R)';
+    if (/UT Trailing/i.test(t)) return 'Динамический ATR-стоп UT Bot — пересечение ценой даёт сигнал';
+    if (/Supertrend/i.test(t)) return 'Подтверждающий тренд-фильтр Supertrend (синий = Long, оранжевый = Short)';
+    if (/Donchian Upper|Donchian Lower/i.test(t)) return 'Верхняя / нижняя граница канала Donchian (пробой = трендовый вход)';
+    if (/NWE Upper|NWE Lower|NWE Средн/i.test(t)) return 'Границы / средняя каузального конверта Nadaraya-Watson';
+    if (/VWMA/i.test(t)) return 'Объёмно-взвешенная скользящая средняя (основная линия сигнала)';
+    if (/EMA подтверждения/i.test(t)) return 'Вспомогательная EMA для фильтрации ложных пересечений';
+    if (/EMA\s*20\b/i.test(t)) return 'Быстрая EMA зоны отката';
+    if (/EMA\s*50\b/i.test(t)) return 'Среднесрочная EMA локального тренда';
+    if (/Средняя корзины/i.test(t)) return 'Средневзвешенная цена входа всей открытой DCA-корзины';
+    if (/TP корзины/i.test(t)) return 'Линия общего тейк-профита корзины от средней цены';
+    if (/Следующий DCA/i.test(t)) return 'Уровень следующего лимитного ордера усреднения';
+    if (/Ж[ёе]сткий SL корзины/i.test(t)) return 'Аварийный стоп всей сетки DCA';
+    if (/WMA|SMA|EMA|\bMA\b/i.test(t)) return 'Сигнальная скользящая средняя';
+    return 'Индикаторная линия стратегии';
+  }
+
+  function buildStratLegendHtml(inst, res, title) {
+    const g = STRAT_GUIDES.find((x) => x.re.test(title)) || STRAT_GUIDES.find((x) => x.re.test(inst.name || ''));
+    const summary = g ? g.summary : 'Стратегия на основе правил входа/выхода, заданных в коде скрипта. Настройте параметры через ⚙.';
+    const tune = g ? g.tune : 'параметры в ⚙';
+
+    const plots = (res.plots || []).filter((pl) => Array.isArray(pl.values) && pl.values.some((v) => v !== null && v !== undefined));
+    const plotRows = plots.map((pl) => {
+      const col = pl.color || '#787b86';
+      const w = Math.max(1.5, Math.min(4, Number(pl.width) || 2));
+      const nm = pl.title || 'Линия';
+      return `<tr><td><span class="sh-swatch" style="background:${esc(col)};height:${w}px"></span></td><td>${esc(nm)}</td><td>${esc(describePlot(nm))}</td></tr>`;
+    }).join('');
+
+    const shapes = res.shapes || [];
+    const trades = (res.strategy && res.strategy.trades) || [];
+    const inputsList = (res.info && res.info.inputs) || [];
+    const hasPyr = trades.some((t) => /^Pyr/i.test(String(t.id || '')))
+      || shapes.some((s) => /^(Pyr|Пир)/i.test(String(s.text || '')))
+      || inputsList.some((q) => /^pyr(1R|R)$/i.test(String(q.name || '')));
+    const hasDca = trades.some((t) => /^DCA/i.test(String(t.id || '')))
+      || shapes.some((s) => /^DCA/i.test(String(s.text || '')));
+
+    const markerRows = [
+      `<tr><td><span class="sh-sym"><span class="up">▲</span>/<span class="dn">▼</span></span></td><td>Сигнал индикатора</td><td>Стрелка от скрипта. Новая сделка открывается только если нет позиции в ту же сторону и нет паузы.</td></tr>`,
+      `<tr><td><span class="sh-sym"><span class="up">↑</span>/<span class="dn">↓</span></span></td><td>Вход в сделку</td><td>Реальное открытие базовой позиции на следующем баре (подпись Long / Short / DCA0).</td></tr>`,
+    ];
+    if (hasPyr) {
+      markerRows.push(`<tr><td><span class="sh-sym"><span class="up">↑</span> Pyr</span></td><td>Доливка пирамидинга</td><td>Увеличение позиции по тренду (Pyr1/Pyr2) при достижении +2.5R / +5R.</td></tr>`);
+    }
+    if (hasDca) {
+      markerRows.push(`<tr><td><span class="sh-sym"><span class="up">↑</span> DCA</span></td><td>Ордер сетки DCA</td><td>Страховочный лимитный ордер (DCA1..DCA5) при движении цены против корзины.</td></tr>`);
+    }
+    markerRows.push(`<tr><td><span class="sh-sym"><span class="up">●</span>/<span class="dn">●</span> $</span></td><td>Выход из сделки</td><td>Точка закрытия ноги (по SL, TP или перевороту) с чистым P&amp;L в $ после комиссии.</td></tr>`);
+
+    return `<div class="sh-legend" data-sh-leg="${esc(inst.uid)}">`
+      + `<div><div class="sh-leg-h">Как работает</div><p class="sh-leg-p">${esc(summary)}</p></div>`
+      + (plotRows ? `<div><div class="sh-leg-h">Линии на графике</div><table class="sh-leg-tbl"><tbody>${plotRows}</tbody></table></div>` : '')
+      + `<div><div class="sh-leg-h">Стрелки и метки сделок</div><table class="sh-leg-tbl"><tbody>${markerRows.join('')}</tbody></table></div>`
+      + `<div class="sh-leg-tip"><b>Что крутить при доработке (⚙):</b> ${esc(tune)}</div>`
+      + `</div>`;
+  }
+
   // ---------- Chart pane ----------
   class Pane {
     constructor(host, cfg) {
@@ -726,7 +808,7 @@
       if (!cfg.indicators) cfg.indicators = [];
       if (!cfg.compares) cfg.compares = [];
       this.ind = []; this.cmpSeries = []; this.subPovs = []; this.candles = []; this.loading = false; this.exhausted = false; this.topic = null; this.replay = null; this.plusPrice = null;
-      this.indHidden = !!cfg.indHidden; this.legCollapsed = false; this.stratHudCollapsed = false; this._stratHudHtml = ''; this._stratHudPending = false; this.lastCrossTime = null;
+      this.indHidden = !!cfg.indHidden; this.legCollapsed = false; this.stratHudCollapsed = false; this.stratHudHelp = {}; this._stratHudHtml = ''; this._stratHudPending = false; this.lastCrossTime = null;
       this.el = document.createElement('div'); this.el.className = 'pane';
       this.el.innerHTML = '<div class="cv"></div><div class="watermark"></div><div class="ohlc"></div><div class="strat-hud hidden"></div><div class="load"></div><div class="cnt hidden"></div><button class="plusbtn hidden" type="button" title="Действие на уровне цены">+</button><button class="pane-max" type="button" title="Развернуть / восстановить панель (Alt+Enter)">⤢</button><button class="goto-rt" type="button" title="Переместиться к текущим свечам и отцентрировать цену">⟫</button><div class="qtrade hidden"><button class="qt-sell" type="button">SELL</button><input class="qt-qty" type="number" step="any" min="0.0001" value="0.01"><button class="qt-buy" type="button">BUY</button></div>';
       host.appendChild(this.el);
@@ -805,6 +887,7 @@
       if (this.stratHud) {
         this.stratHud.addEventListener('mousedown', (e) => e.stopPropagation());
         this.stratHud.addEventListener('pointerdown', (e) => e.stopPropagation());
+        this.stratHud.addEventListener('wheel', (e) => e.stopPropagation(), { passive: true });
         this.stratHud.addEventListener('focusout', () => {
           if (!this._stratHudPending) return;
           this._stratHudPending = false;
@@ -812,6 +895,14 @@
         });
         this.stratHud.addEventListener('click', (e) => {
           const i = panes.indexOf(this); if (i >= 0 && i !== active) setActive(i);
+          const helpBtn = e.target.closest('[data-sh-help]');
+          if (helpBtn) {
+            const uid = helpBtn.dataset.shHelp;
+            this.stratHudHelp[uid] = !this.stratHudHelp[uid];
+            if (this.stratHudHelp[uid]) this.stratHudCollapsed = false;
+            this.updateStratHud(true);
+            return;
+          }
           const colBtn = e.target.closest('[data-sh-col]');
           if (colBtn) { this.stratHudCollapsed = !this.stratHudCollapsed; this.updateStratHud(); return; }
           const cfgBtn = e.target.closest('[data-sh-cfg]');
@@ -1309,13 +1400,14 @@
           const cap = Number(m.initialCapital || 10000);
           const capStr = fmtUsd(cap, false, cap % 1 === 0 ? 0 : 2);
           const col = this.stratHudCollapsed;
+          const helpOpen = !!this.stratHudHelp[inst.uid];
           const title = (res.info && res.info.title) || inst.name || 'Стратегия';
           const openCls = (m.openProfit || 0) >= 0 ? 'up' : 'dn';
           cards.push(
-            `<div class="sh-card${col ? ' col' : ''}">`
+            `<div class="sh-card${col ? ' col' : ''}${!col && helpOpen ? ' has-help' : ''}">`
             + `<div class="sh-head"><span class="sh-title">${esc(title)}</span>`
             + (col ? `<span class="sh-sum ${cls}">${fmtPct(netPct)} · ${m.trades} сд.</span>` : '')
-            + `<span class="sh-acts"><button type="button" data-sh-cfg="${esc(inst.uid)}" title="Параметры стратегии">⚙</button><button type="button" data-sh-col="${esc(inst.uid)}" title="${col ? 'Развернуть' : 'Свернуть'}">${col ? '▸' : '▾'}</button></span></div>`
+            + `<span class="sh-acts"><button type="button" class="sh-help-btn${helpOpen ? ' on' : ''}" data-sh-help="${esc(inst.uid)}" title="Описание стратегии, линий и стрелок на графике">? Легенда</button><button type="button" data-sh-cfg="${esc(inst.uid)}" title="Параметры стратегии">⚙</button><button type="button" data-sh-col="${esc(inst.uid)}" title="${col ? 'Развернуть' : 'Свернуть'}">${col ? '▸' : '▾'}</button></span></div>`
             + (col ? '' : (
               (presetChips.length ? `<div class="sh-preset">${presetChips.join('')}</div>` : '')
               + `<div class="sh-hero">`
@@ -1332,6 +1424,7 @@
               + `<div class="sh-cell"><span>Депозит</span><b>${capStr}</b></div>`
               + `</div>`
               + `<div class="sh-foot">${footLeft}${footRight}</div>`
+              + (helpOpen ? buildStratLegendHtml(inst, res, title) : '')
             ))
             + `</div>`
           );
@@ -1349,9 +1442,14 @@
         this._stratHudPending = true;
         return;
       }
+      const legScroll = {};
+      this.stratHud.querySelectorAll('.sh-legend[data-sh-leg]').forEach((el) => { legScroll[el.dataset.shLeg] = el.scrollTop; });
       this._stratHudPending = false;
       this._stratHudHtml = html;
       this.stratHud.innerHTML = html;
+      this.stratHud.querySelectorAll('.sh-legend[data-sh-leg]').forEach((el) => {
+        if (el.dataset.shLeg in legScroll) el.scrollTop = legScroll[el.dataset.shLeg];
+      });
       this.stratHud.classList.remove('hidden');
       this.posStratHud();
     }
