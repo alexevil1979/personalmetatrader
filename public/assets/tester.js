@@ -9,6 +9,36 @@
   let csrf = '', tChart = null, tLast = null, tShown = 0, tPctMode = false, tTab = 'over', optRows = [], curInputsMeta = [];
 
   const PRESETS = {
+    bot1_sqz: {
+      scriptName: 'Bot 1: Squeeze Momentum [LazyBear] PRO',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO Баланс (H1): Пир.2× (+50%@2.5R/5R) + 7д пауза · D1 EMA50 · Риск 3% ≤3x' },
+    },
+    bot2_utst: {
+      scriptName: 'Bot 2: UT Bot + Supertrend PRO',
+      cat: 'linear', sym: 'ETHUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO Баланс (H1): key=4 · ST(3) · Пир.2× + 7д пауза (Риск 3% ≤3x)' },
+    },
+    bot3_donch: {
+      scriptName: 'Bot 3: Donchian Turtle + Hybrid PRO',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO Гибрид (H1): Donchian 55 + Range BB (ADX<20) · Пир.2× · Риск 3%' },
+    },
+    bot4_jesse: {
+      scriptName: 'Bot 4: Jesse MTF VWMA Trend PRO',
+      cat: 'linear', sym: 'ETHUSDT', tf: '240', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO Баланс (H4): VWMA 50 + D1 EMA50 + Пир.2× + 7д пауза (Риск 3% ≤3x)' },
+    },
+    bot5_nfi: {
+      scriptName: 'Bot 5: NFI Lite (NostalgiaForInfinity) PRO',
+      cat: 'linear', sym: 'BTCUSDT', tf: '240', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO Баланс (H1): Откат EMA20 + RSI<38 + D1 EMA50 · Пир.2× (Риск 3%)' },
+    },
+    bot6_passiv: {
+      scriptName: 'Bot 6: Passivbot Adaptive Grid/DCA',
+      cat: 'linear', sym: 'ETHUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'D1-Тренд DCA (H1): Лимит-сетка 1.5×ATR · 5 ордеров · TP 1.5% · SL 12%' },
+    },
     nwe_v2_bal: {
       scriptName: 'Nadaraya-Watson Envelope v2 (PRO)',
       cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
