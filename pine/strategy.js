@@ -8,6 +8,9 @@ function ruEntryLabel(id, dir) {
   if (/^Short$/i.test(s)) return 'Шорт';
   let m = /^Pyr(\d+)[LS]?$/i.exec(s);
   if (m) return 'Доливка ' + m[1];
+  if (/^Pyr[LS]?$/i.test(s)) return 'Доливка';
+  m = /^V(\d+)_([LS])$/i.exec(s);
+  if (m) return (m[2].toUpperCase() === 'L' ? 'Лонг V' : 'Шорт V') + m[1];
   if (/^DCA0$/i.test(s)) return 'Старт DCA';
   m = /^DCA(\d+)$/i.exec(s);
   if (m) return 'Усредн. ' + m[1];
@@ -23,11 +26,14 @@ function ruExitLabel(comment, net) {
   else if (/^Trail$/i.test(c)) tag = net >= 0 ? 'Трейл+' : 'Трейл';
   else if (/^TP1$/i.test(c)) tag = 'TP1';
   else if (/^TP$/i.test(c)) tag = 'TP';
+  else if (/^Mid$/i.test(c)) tag = 'TP Средняя';
   else if (/^TP DCA$/i.test(c)) tag = 'TP сетки';
   else if (/^SL Grid$/i.test(c)) tag = 'SL сетки';
   else if (/^MomExit$/i.test(c)) tag = 'Выход';
   else if (/^UT Exit$/i.test(c)) tag = 'Выход UT';
   else if (/^DC20 Exit$/i.test(c)) tag = 'Выход DC';
+  else if (/^Exit [LS]$/i.test(c)) tag = 'Смена тренда';
+  else if (/^Стрелка /i.test(c)) tag = c;
   else if (/^reverse by /i.test(c)) tag = 'Переворот';
   else if (c && c.length <= 12) tag = c;
   const amt = (net >= 0 ? '+' : '') + (Math.abs(net) >= 100 ? net.toFixed(0) : net.toFixed(2)) + '$';

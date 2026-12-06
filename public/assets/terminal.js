@@ -755,6 +755,9 @@
     if (/TP корзины/i.test(t)) return 'Линия общего тейк-профита корзины от средней цены';
     if (/Следующий DCA/i.test(t)) return 'Уровень следующего лимитного ордера усреднения';
     if (/Ж[ёе]сткий SL корзины/i.test(t)) return 'Аварийный стоп всей сетки DCA';
+    if (/Тейк|\bTP\b/i.test(t)) return 'Линия целевого тейк-профита';
+    if (/Лимит|Уровень входа|Вход/i.test(t)) return 'Уровень лимитной заявки на вход';
+    if (/Стоп/i.test(t)) return 'Защитный стоп-лосс / трейлинг';
     if (/WMA|SMA|EMA|\bMA\b/i.test(t)) return 'Сигнальная скользящая средняя';
     return 'Индикаторная линия стратегии';
   }
@@ -812,6 +815,9 @@
     if (/^Short$/i.test(s)) return 'Шорт';
     let m = /^Pyr(\d+)[LS]?$/i.exec(s);
     if (m) return 'Доливка ' + m[1];
+    if (/^Pyr[LS]?$/i.test(s)) return 'Доливка';
+    m = /^V(\d+)_([LS])$/i.exec(s);
+    if (m) return (m[2].toUpperCase() === 'L' ? 'Лонг V' : 'Шорт V') + m[1];
     if (/^DCA0$/i.test(s)) return 'Старт DCA';
     m = /^DCA(\d+)$/i.exec(s);
     if (m) return 'Усредн. ' + m[1];
@@ -825,11 +831,14 @@
     if (/^Trail$/i.test(c)) return net >= 0 ? 'Трейл+' : 'Трейл';
     if (/^TP1$/i.test(c)) return 'TP1';
     if (/^TP$/i.test(c)) return 'TP';
+    if (/^Mid$/i.test(c)) return 'TP Средняя';
     if (/^TP DCA$/i.test(c)) return 'TP сетки';
     if (/^SL Grid$/i.test(c)) return 'SL сетки';
     if (/^MomExit$/i.test(c)) return 'Выход по импульсу';
     if (/^UT Exit$/i.test(c)) return 'Выход по UT Bot';
     if (/^DC20 Exit$/i.test(c)) return 'Выход по Donchian 20';
+    if (/^Exit [LS]$/i.test(c)) return 'Смена тренда';
+    if (/^Стрелка /i.test(c)) return 'Выход по стрелке';
     if (/^reverse by /i.test(c)) return 'Переворот';
     return c || 'Закрытие';
   }
@@ -870,6 +879,24 @@
       main = `Доливка 1 пирамидинга (+50% объёма): цена пошла в нашу сторону (${dirTxt}) и пробила цель +2.5R от входа 1-й ноги. Одновременно стоп основной ноги подтянулся в безубыток (БУ).`;
     } else if (/^Pyr2/i.test(id)) {
       main = `Доливка 2 пирамидинга (+50% объёма): тренд усилился (${dirTxt}) и цена достигла +5.0R от входа 1-й ноги.`;
+    } else if (/^Pyr[LS]?$/i.test(id)) {
+      main = `Доливка пирамидинга по тренду (+50%/+75% объёма при достижении цели +R) с переносом стопа 1-й ноги в безубыток (БУ).`;
+    } else if (/Buy Lmt|Sell Lmt/i.test(cmt)) {
+      main = `Сработала шаговая лимитная заявка (${dirTxt}) на откате от экстремума по правилам Step Pullback (динамический TP от реальной точки входа).`;
+    } else if (/Пересечение/i.test(cmt)) {
+      main = `Контртрендовый вход MA Cross Fade (${dirTxt}) против закрытия за скользящей средней — расчёт на возврат цены до встречной подтверждённой стрелки.`;
+    } else if (/^MR\b/i.test(cmt)) {
+      main = `Контртрендовый отскок (${dirTxt}) от границы каузального конверта Nadaraya-Watson обратно к средней линии.`;
+    } else if (/^(PRO|TF|Inv)\s*[↑↓]/i.test(cmt)) {
+      main = `Смена структуры тренда (${dirTxt}) по Price Channel + Trend Flip с подтверждением старших таймфреймов (H4 + D1 + EMA200).`;
+    } else if (/^V1_/i.test(id) || (/M1 V1/i.test(stratTitle) && /^(Long|Short)$/i.test(id))) {
+      main = `M1 V1 (Запас хода + MA, ${dirTxt}): вход по импульсу при достаточном запасе хода и совпадении с направлением MA.`;
+    } else if (/^V2_/i.test(id) || (/M1 V2/i.test(stratTitle) && /^(Long|Short)$/i.test(id))) {
+      main = `M1 V2 (Откат к 0.5 / AB=CD, ${dirTxt}): вход на откате к середине (50%) предыдущей импульсной волны.`;
+    } else if (/^V3_/i.test(id) || (/M1 V3/i.test(stratTitle) && /^(Long|Short)$/i.test(id))) {
+      main = `M1 V3 (Возврат к 0.5 / Перелёт, ${dirTxt}): контртрендовый вход после перелёта импульса в расчёте на возврат к 0.5.`;
+    } else if (/M1 V4/i.test(stratTitle) && /^(Long|Short)$/i.test(id)) {
+      main = `M1 V4 (Пробой 0.5 / Слом импульса, ${dirTxt}): вход при пробое середины предыдущего импульса.`;
     } else if (/^DCA0$/i.test(id) || /Старт DCA/i.test(cmt)) {
       main = `Старт новой DCA-корзины (${dirTxt}): базовый ордер 1-й ступени по фильтру тренда (D1 EMA50) / флэта (ADX < 25).`;
     } else if (/^DCA\d+$/i.test(id)) {
@@ -921,6 +948,9 @@
     }
     if (/^TP1$/i.test(ec)) return 'Достигнут уровень частичного тейк-профита TP1.';
     if (/^TP$/i.test(ec)) return 'Цена достигла целевого уровня тейк-профита (TP).';
+    if (/^Mid$/i.test(ec)) return 'Цена вернулась к средней линии конверта Nadaraya-Watson — зафиксирован тейк-профит.';
+    if (/^Exit [LS]$/i.test(ec)) return 'Произошёл обратный разворот структуры тренда (Trend Flip) — позиция закрыта.';
+    if (/^Стрелка /i.test(ec)) return `Появилась встречная подтверждённая стрелка пробоя MA («${ec}») — сделка закрыта по правилу MA Cross Fade.`;
     if (/^TP DCA$/i.test(ec)) return 'Цена дошла до линии общего тейк-профита сетки от средней цены входа — вся DCA-корзина закрыта с прибылью.';
     if (/^SL Grid$/i.test(ec)) return 'Против движения сработал жёсткий аварийный стоп-лосс всей DCA-корзины для защиты депозита от безоткатного тренда.';
     if (/^MomExit$/i.test(ec)) return 'Закрытие по классическому правилу Squeeze Momentum: замедление/разворот импульса LinReg.';

@@ -34,7 +34,7 @@ winMaxSteps = input.int(2, "Анти-Мартингейл: макс. шагов"
 
 showLevels = input.bool(true, "Показывать SL / Трейлинг и TP", group="Визуализация")
 showEma = input.bool(true, "Показывать EMA тренда", group="Визуализация")
-showArrows = input.bool(true, "Показывать стрелки Trend Flip", group="Визуализация")
+showArrows = input.bool(false, "Показывать сырые стрелки Trend Flip (в т.ч. без входа)", group="Визуализация")
 showFlipLines = input.bool(false, "Показывать линии уровней Trend Flip", group="Визуализация")
 showPcLines = input.bool(false, "Показывать линии Price Channel", group="Визуализация")
 showDirTable = input.bool(true, "Показывать таблицу направления", group="Визуализация")

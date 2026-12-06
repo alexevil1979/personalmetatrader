@@ -56,7 +56,7 @@ winMaxSteps = input.int(2, "Анти-Мартингейл: макс. шагов"
 showBands = input.bool(true, "Показывать границы NWE и среднюю", group="Визуализация")
 showEma = input.bool(true, "Показывать EMA200 и D1 EMA", group="Визуализация")
 showLevels = input.bool(true, "Показывать SL / Трейлинг и TP", group="Визуализация")
-showSignals = input.bool(true, "Показывать стрелки сигналов", group="Визуализация")
+showSignals = input.bool(false, "Показывать сырые сигналы индикатора (в т.ч. без входа)", group="Визуализация")
 
 // ==========================================
 // РАСПАКОВКА ПРЕСЕТОВ

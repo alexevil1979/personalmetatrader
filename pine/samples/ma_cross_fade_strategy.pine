@@ -44,7 +44,7 @@ maxLev = input.float(3.0, "Макс. плечо (при риске > 0)", minval
 
 showEma = input.bool(true, "Показывать EMA200 и D1 EMA", group="Визуализация")
 showLevels = input.bool(true, "Показывать стоп SL и TP на графике", group="Визуализация")
-showArrows = input.bool(true, "Показывать стрелки пробоя MA", group="Визуализация")
+showArrows = input.bool(false, "Показывать сырые стрелки пробоя MA (в т.ч. без входа)", group="Визуализация")
 
 // ==========================================
 // РАСПАКОВКА ПРЕСЕТОВ
