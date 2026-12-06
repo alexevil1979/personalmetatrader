@@ -726,7 +726,7 @@
       if (!cfg.indicators) cfg.indicators = [];
       if (!cfg.compares) cfg.compares = [];
       this.ind = []; this.cmpSeries = []; this.subPovs = []; this.candles = []; this.loading = false; this.exhausted = false; this.topic = null; this.replay = null; this.plusPrice = null;
-      this.indHidden = !!cfg.indHidden; this.legCollapsed = false; this.stratHudCollapsed = false; this.lastCrossTime = null;
+      this.indHidden = !!cfg.indHidden; this.legCollapsed = false; this.stratHudCollapsed = false; this._stratHudHtml = ''; this._stratHudPending = false; this.lastCrossTime = null;
       this.el = document.createElement('div'); this.el.className = 'pane';
       this.el.innerHTML = '<div class="cv"></div><div class="watermark"></div><div class="ohlc"></div><div class="strat-hud hidden"></div><div class="load"></div><div class="cnt hidden"></div><button class="plusbtn hidden" type="button" title="Действие на уровне цены">+</button><button class="pane-max" type="button" title="Развернуть / восстановить панель (Alt+Enter)">⤢</button><button class="goto-rt" type="button" title="Переместиться к текущим свечам и отцентрировать цену">⟫</button><div class="qtrade hidden"><button class="qt-sell" type="button">SELL</button><input class="qt-qty" type="number" step="any" min="0.0001" value="0.01"><button class="qt-buy" type="button">BUY</button></div>';
       host.appendChild(this.el);
@@ -804,6 +804,12 @@
       this.legend.addEventListener('mousedown', (e) => e.stopPropagation());
       if (this.stratHud) {
         this.stratHud.addEventListener('mousedown', (e) => e.stopPropagation());
+        this.stratHud.addEventListener('pointerdown', (e) => e.stopPropagation());
+        this.stratHud.addEventListener('focusout', () => {
+          if (!this._stratHudPending) return;
+          this._stratHudPending = false;
+          setTimeout(() => this.updateStratHud(), 0);
+        });
         this.stratHud.addEventListener('click', (e) => {
           const i = panes.indexOf(this); if (i >= 0 && i !== active) setActive(i);
           const colBtn = e.target.closest('[data-sh-col]');
@@ -816,7 +822,8 @@
           const inst = this.cfg.indicators.find((x) => x.uid === sel.dataset.shDepth); if (!inst) return;
           inst.depthByTf = inst.depthByTf || {};
           inst.depthByTf[this.cfg.tf] = Number(sel.value);
-          save(); this.updateStratHud(); this.runMql(inst, false);
+          sel.blur();
+          save(); this.updateStratHud(true); this.runMql(inst, false);
         });
       }
       this.legend.addEventListener('click', (e) => {
@@ -1220,7 +1227,7 @@
       const h = this.legend ? this.legend.offsetHeight : 0;
       this.stratHud.style.top = (h > 0 ? Math.max(28, (this.legend.offsetTop || 5) + h + 4) : 5) + 'px';
     }
-    updateStratHud() {
+    updateStratHud(force = false) {
       if (!this.stratHud) return;
       const cards = [];
       if (!this.indHidden) {
@@ -1295,7 +1302,7 @@
             const depthOpts = this.mqlDepthOpts().opts
               .map(([d, lbl]) => `<option value="${d}"${d === curDepth ? ' selected' : ''}>${esc(lbl)}</option>`)
               .join('');
-            const depthSel = `<select class="sh-depth" data-sh-depth="${esc(inst.uid)}" title="Глубина расчёта стратегии на графике"${st.busy ? ' disabled' : ''}>${depthOpts}</select>`;
+            const depthSel = `<select class="sh-depth" data-sh-depth="${esc(inst.uid)}" title="Глубина расчёта стратегии на графике">${depthOpts}</select>`;
             footLeft = `<span class="sh-f-l">${depthSel}${spanStr ? `<span>${spanStr}</span>` : ''}</span>`;
           }
           const footRight = `<span class="sh-f-r">${st.busy ? 'Расчёт…' : `${barsCnt} бар.`}</span>`;
@@ -1330,8 +1337,21 @@
           );
         }
       }
-      if (!cards.length) { this.stratHud.innerHTML = ''; this.stratHud.classList.add('hidden'); return; }
-      this.stratHud.innerHTML = cards.join('');
+      if (!cards.length) { this._stratHudHtml = ''; this._stratHudPending = false; this.stratHud.innerHTML = ''; this.stratHud.classList.add('hidden'); return; }
+      const html = cards.join('');
+      if (!force && html === this._stratHudHtml) {
+        this.stratHud.classList.remove('hidden');
+        this.posStratHud();
+        return;
+      }
+      const ae = document.activeElement;
+      if (!force && ae && ae.tagName === 'SELECT' && this.stratHud.contains(ae)) {
+        this._stratHudPending = true;
+        return;
+      }
+      this._stratHudPending = false;
+      this._stratHudHtml = html;
+      this.stratHud.innerHTML = html;
       this.stratHud.classList.remove('hidden');
       this.posStratHud();
     }
