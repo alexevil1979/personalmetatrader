@@ -20,6 +20,8 @@ reg('strategy', SP, {}, (P) => (s, a, n) => {
     qtyType: t.qty_type ?? g('default_qty_type') ?? 'fixed', qtyValue: t.qty_value ?? g('default_qty_value') ?? 1,
     commType: t.commission_type ?? g('commission_type') ?? 'percent', commValue: t.commission_value ?? g('commission_value') ?? 0,
     slippage: t.slippage_ticks ?? g('slippage') ?? 0, poc: !!g('process_orders_on_close'), mintick: P.env.point, startTime: t.start_time || 0,
+    forceCloses: Array.isArray(t.force_closes) ? t.force_closes.slice().sort((a, b) => (a.time || 0) - (b.time || 0)) : [],
+    blockWindows: Array.isArray(t.block_windows) ? t.block_windows : [],
   });
 });
 const need = (P, w) => { if (!P.broker) throw new Error(`${w}: strategy() must be declared first`); return P.broker; };

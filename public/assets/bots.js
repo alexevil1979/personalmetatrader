@@ -9,6 +9,7 @@
   let livePrices = {}, ws = null, wsSubs = '', wsTimer = null, renderRaf = null;
   let scriptsList = [];
   let inspBotId = 0, inspData = null, cChart = null, cMain = null, cExtras = [], cPriceLines = [], cMarkersApi = null;
+  let emergState = null;
 
   async function api(m, p, body) {
     const o = { method: m, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf } };
@@ -87,8 +88,61 @@
     if (/^DC20 Exit$/i.test(c)) return 'Выход DC';
     if (/^NY Close$/i.test(c)) return 'Конец NY';
     if (/^Exit [LS]$/i.test(c)) return 'Смена тренда';
+    if (/^Экстр\./i.test(c)) return 'Экстр.';
+    if (/^Ручн\./i.test(c)) return 'Ручн.';
+    if (/^Закрыть все/i.test(c)) return 'Закр. все';
     if (/^reverse by /i.test(c)) return 'Переворот';
     return c || 'Закрытие';
+  }
+
+  function renderCommandBar() {
+    let running = 0, paused = 0, openLegs = 0, botsOpen = 0;
+    let totCap = 0, totEq = 0, totExp = 0, totOpenPnl = 0, maxDd = 0;
+    let nearestRisk = null;
+
+    for (const b of bots) {
+      const lm = liveBotMetrics(b);
+      if (b.status === 'running') running++; else paused++;
+      totCap += lm.cap;
+      totEq += lm.eq;
+      if (lm.ddPct > maxDd) maxDd = lm.ddPct;
+      if (lm.open.length) {
+        botsOpen++;
+        openLegs += lm.open.length;
+        totOpenPnl += lm.openPnl;
+        const qty = lm.open.reduce((s, o) => s + Number(o.qty || 0), 0);
+        totExp += qty * lm.lastPx;
+
+        const lvls = (b.snapshot && b.snapshot.levels) || {};
+        const sl0 = lvls['SL 1-й ноги'] ?? lvls['Стоп SL 1-й ноги'] ?? null;
+        if (sl0 && lm.lastPx > 0) {
+          const dist = Math.abs((Number(sl0) - lm.lastPx) / lm.lastPx * 100);
+          if (!nearestRisk || dist < nearestRisk.dist) {
+            nearestRisk = { id: b.id, name: b.name, dist, label: `Ближ. SL: ${b.symbol} (−${dist.toFixed(2)}%)` };
+          }
+        }
+      }
+    }
+
+    const curDdPct = totCap > 0 && totEq < totCap ? ((totCap - totEq) / totCap) * 100 : 0;
+    const ddShow = Math.max(curDdPct, maxDd);
+    const ddCls = ddShow >= 12 ? 'danger' : ddShow >= 5 ? 'warn' : 'ok';
+    const lev = totEq > 0 ? (totExp / totEq) : 0;
+    const pnlCls = totOpenPnl >= 0 ? 'up' : 'dn';
+
+    $('#bRiskRadar').innerHTML = [
+      `<span class="b-risk-pill ${running > 0 ? 'ok' : 'warn'}">${running > 0 ? '●' : '❚❚'} Боты: <b>${running}/${bots.length}</b></span>`,
+      `<span class="b-risk-pill">Экспозиция: <b>$${Math.round(totExp).toLocaleString('ru-RU')}</b> (${lev.toFixed(2)}×)</span>`,
+      `<span class="b-risk-pill">Откр. P&amp;L: <b class="${pnlCls}">${fmtUsd(totOpenPnl, true)}</b> (${openLegs} ног)</span>`,
+      `<span class="b-risk-pill ${ddCls}">Макс. DD: <b>${ddShow.toFixed(2)}%</b></span>`,
+      nearestRisk ? `<button type="button" class="b-risk-pill warn b-risk-link" data-goto-bot="${nearestRisk.id}" title="Открыть график этого бота">${esc(nearestRisk.label)}</button>` : '',
+    ].join('');
+
+    $('#bCloseAllCnt').textContent = String(openLegs);
+    $('#bKillSwitch').disabled = bots.length === 0 || (running === 0 && openLegs === 0);
+    $('#bCloseAllBtn').disabled = openLegs === 0;
+    $('#bPauseAllBtn').disabled = running === 0;
+    $('#bResumeAllBtn').disabled = paused === 0;
   }
 
   function liveBotMetrics(b) {
@@ -295,6 +349,10 @@
             const lpnl = dirNum * (livePx - Number(l.price || 0)) * Number(l.qty || 0);
             return `<div class="bi-leg-row"><span>${esc(l.tag)} @ ${fmtPx(l.price)}</span><b class="${lpnl >= 0 ? 'up' : 'dn'}">${fmtUsd(lpnl, true)}</b></div>`;
           }).join('')}</div>` : ''}
+          <div class="bi-emerg-row">
+            <button type="button" class="btn-warn" data-insp-act="close" data-id="${bot.id}">✕ Закрыть позицию</button>
+            <button type="button" class="btn-danger" data-insp-act="stop" data-id="${bot.id}">🛑 Закрыть + Пауза</button>
+          </div>
         </div>`;
     } else if (an.plan) {
       const pl = an.plan;
@@ -504,6 +562,7 @@
         ${b.last_error ? `<div class="bc-err">Ошибка: ${esc(b.last_error)}</div>` : ''}
         <div class="bc-acts">
           <button type="button" class="bc-chart-btn" data-act="chart" data-id="${b.id}">📈 График и план</button>
+          ${lm.open.length ? `<button type="button" class="bc-btn-warn" data-act="close" data-id="${b.id}" title="Закрыть открытую позицию (бот продолжит работу)">✕ Закрыть</button><button type="button" class="bc-btn-danger" data-act="stop" data-id="${b.id}" title="Экстренно закрыть позицию и поставить бота на паузу">🛑 Стоп</button>` : ''}
           <button type="button" data-act="${isRun ? 'pause' : 'resume'}" data-id="${b.id}">${isRun ? 'Пауза' : 'Продолжить'}</button>
           <button type="button" data-act="reset" data-id="${b.id}" title="Сбросить историю и начать с $500 прямо сейчас">Сброс $${lm.cap.toFixed(0)}</button>
           <a class="bc-link" href="/tester?category=${encodeURIComponent(b.category)}&symbol=${encodeURIComponent(b.symbol)}&tf=${encodeURIComponent(b.tf)}" target="_blank">Тестер ↗</a>
@@ -521,7 +580,7 @@
     if ([...$('#bFilterBot').options].some((o) => o.value === prevVal)) $('#bFilterBot').value = prevVal;
 
     const list = flt ? bots.filter((b) => String(b.id) === flt) : bots;
-    const openRows = [], closedRows = [];
+    const openRows = [], closedRows = [], logRows = [];
     for (const b of list) {
       const lm = liveBotMetrics(b);
       for (const o of lm.open) {
@@ -529,13 +588,16 @@
         openRows.push({ b, o, px: lm.lastPx, upnl });
       }
       for (const c of lm.closed) closedRows.push({ b, c });
+      for (const ev of (b.events || [])) logRows.push({ b, ev });
     }
     closedRows.sort((a, b) => Number(b.c.exitTime || 0) - Number(a.c.exitTime || 0));
+    logRows.sort((a, b) => Number(b.ev.time || 0) - Number(a.ev.time || 0));
     $('#bOpenCnt').textContent = String(openRows.length);
     $('#bTrdCnt').textContent = String(closedRows.length);
+    $('#bLogCnt').textContent = String(logRows.length);
 
     $('#bTabOpen').innerHTML = openRows.length
-      ? `<table class="b-tbl"><thead><tr><th>Бот</th><th>Пара</th><th>Позиция</th><th>Вход</th><th>Тек. цена</th><th>Объём</th><th>MFE / MAE</th><th>Нереализ. P&amp;L</th><th>Открыта</th></tr></thead><tbody>${
+      ? `<table class="b-tbl"><thead><tr><th>Бот</th><th>Пара</th><th>Позиция</th><th>Вход</th><th>Тек. цена</th><th>Объём</th><th>MFE / MAE</th><th>Нереализ. P&amp;L</th><th>Открыта</th><th>Действия</th></tr></thead><tbody>${
           openRows.map(({ b, o, px, upnl }) => `<tr>
             <td>${esc(b.name)}</td>
             <td>${esc(b.symbol)} (${esc(TF_LBL[b.tf] || b.tf)})</td>
@@ -546,9 +608,36 @@
             <td><span class="up">+${Number(o.mfe || 0).toFixed(1)}$</span> / <span class="dn">${Number(o.mae || 0).toFixed(1)}$</span></td>
             <td class="${upnl >= 0 ? 'up' : 'dn'}" style="font-weight:700">${fmtUsd(upnl, true)}</td>
             <td>${fmtDt(o.time)}</td>
+            <td style="white-space:nowrap">
+              <button type="button" data-tbl-act="chart" data-id="${b.id}" title="На график">📈</button>
+              <button type="button" class="bc-btn-warn" data-tbl-act="close" data-id="${b.id}" title="Закрыть позицию">✕ Закрыть</button>
+            </td>
           </tr>`).join('')
         }</tbody></table>`
       : '<div class="b-empty-tbl">Открытых позиций сейчас нет — боты ждут закрытый бар с подтверждённым сигналом.</div>';
+
+    const logMeta = {
+      emergency_stop: ['stop', 'ЭКСТР. СТОП'],
+      close: ['close', 'Закрытие'],
+      pause: ['pause', 'Пауза'],
+      resume: ['resume', 'Запуск'],
+      reset: ['reset', 'Сброс'],
+    };
+    $('#bTabLog').innerHTML = logRows.length
+      ? `<table class="b-tbl"><thead><tr><th>Время</th><th>Бот</th><th>Пара</th><th>Действие</th><th>Цена</th><th>Причина / Комментарий</th></tr></thead><tbody>${
+          logRows.map(({ b, ev }) => {
+            const [cls, lbl] = logMeta[ev.type] || ['pause', ev.type || 'Событие'];
+            return `<tr>
+              <td>${fmtDt(ev.time)}</td>
+              <td>${esc(b.name)}</td>
+              <td>${esc(b.symbol)} (${esc(TF_LBL[b.tf] || b.tf)})</td>
+              <td><span class="b-log-badge ${cls}">${esc(lbl)}</span></td>
+              <td>${ev.price ? fmtPx(ev.price) : '—'}</td>
+              <td>${esc(ev.reason || '—')}</td>
+            </tr>`;
+          }).join('')
+        }</tbody></table>`
+      : '<div class="b-empty-tbl">Экстренных остановок, пауз и ручных закрытий пока не было.</div>';
 
     $('#bTabTrades').innerHTML = closedRows.length
       ? `<table class="b-tbl"><thead><tr><th>Бот</th><th>Пара</th><th>Нога</th><th>Вход</th><th>Выход</th><th>Причина</th><th>Объём</th><th>MFE / MAE</th><th>Комиссия</th><th>Чистый P&amp;L</th></tr></thead><tbody>${
@@ -569,6 +658,7 @@
   }
 
   function fullRender() {
+    renderCommandBar();
     renderSummary();
     renderChart();
     renderGrid();
@@ -579,6 +669,7 @@
     if (renderRaf) return;
     renderRaf = setTimeout(() => {
       renderRaf = null;
+      renderCommandBar();
       renderSummary();
       if (!$('#bGrid').querySelector('button:active, a:active')) renderGrid();
       if (bTab === 'open') renderTables();
@@ -628,7 +719,73 @@
     bots = j.bots || [];
     syncWs();
     if (!quiet) fullRender();
-    else { renderSummary(); renderGrid(); renderTables(); renderChart(); }
+    else { renderCommandBar(); renderSummary(); renderGrid(); renderTables(); renderChart(); }
+  }
+
+  function openEmergencyModal(mode, botId = 0) {
+    const b = botId ? bots.find((x) => x.id === botId) : null;
+    const openLegs = bots.reduce((s, x) => s + ((x.snapshot && x.snapshot.openTrades) ? x.snapshot.openTrades.length : 0), 0);
+    const runningCnt = bots.filter((x) => x.status === 'running').length;
+    const pausedCnt = bots.filter((x) => x.status === 'paused').length;
+    const totOpenPnl = bots.reduce((s, x) => s + liveBotMetrics(x).openPnl, 0);
+
+    const cfg = {
+      kill_all: {
+        title: '🚨 ЭКСТРЕННЫЙ СТОП ВСЕХ БОТОВ',
+        desc: `Немедленно закрыть все открытые позиции (<b>${openLegs}</b> ног, текущ. P&amp;L <b class="${totOpenPnl >= 0 ? 'up' : 'dn'}">${fmtUsd(totOpenPnl, true)}</b>) по текущей рыночной цене и поставить всех ботов (<b>${runningCnt}</b>) на паузу до вашего запуска.`,
+        btn: '🚨 Остановить всех и закрыть всё',
+        btnCls: 'btn-danger',
+        defReason: 'Экстренный стоп',
+      },
+      close_all: {
+        title: '✕ Закрыть все открытые позиции',
+        desc: `Принудительно закрыть <b>${openLegs}</b> открытых позиций по текущим ценам (суммарный P&amp;L <b class="${totOpenPnl >= 0 ? 'up' : 'dn'}">${fmtUsd(totOpenPnl, true)}</b>). Боты останутся включёнными и будут ждать следующий новый сигнал.`,
+        btn: '✕ Закрыть все позиции',
+        btnCls: 'btn-warn',
+        defReason: 'Фиксация всех позиций',
+      },
+      pause_all: {
+        title: '❚❚ Поставить всех ботов на паузу',
+        desc: `Остановить поиск новых входов у <b>${runningCnt}</b> активных ботов. Уже открытые позиции (если есть) остаются под защитой своих SL.`,
+        btn: '❚❚ Поставить всех на паузу',
+        btnCls: 'btnpri',
+        defReason: 'Пауза торговли',
+      },
+      resume_all: {
+        title: '▶ Запустить всех ботов',
+        desc: `Возобновить работу <b>${pausedCnt}</b> остановленных ботов с текущего момента (в период паузы новые сделки не открываются).`,
+        btn: '▶ Запустить всех ботов',
+        btnCls: 'btnpri',
+        defReason: 'Возобновление работы',
+      },
+      bot_close: {
+        title: `✕ Закрыть позицию · ${b ? b.name : ''}`,
+        desc: b ? `Закрыть открытые ноги бота «<b>${esc(b.name)}</b>» по текущей цене <b>${fmtPx(liveBotMetrics(b).lastPx)}</b> (текущ. P&amp;L <b class="${liveBotMetrics(b).openPnl >= 0 ? 'up' : 'dn'}">${fmtUsd(liveBotMetrics(b).openPnl, true)}</b>). Бот продолжит искать новые сигналы.` : '',
+        btn: '✕ Закрыть позицию сейчас',
+        btnCls: 'btn-warn',
+        defReason: 'Ручное закрытие',
+      },
+      bot_stop: {
+        title: `🛑 Экстренный стоп · ${b ? b.name : ''}`,
+        desc: b ? `Немедленно закрыть открытую позицию бота «<b>${esc(b.name)}</b>» по цене <b>${fmtPx(liveBotMetrics(b).lastPx)}</b> и поставить бота на паузу.` : '',
+        btn: '🛑 Закрыть и остановить бота',
+        btnCls: 'btn-danger',
+        defReason: 'Экстренный стоп',
+      },
+    }[mode];
+    if (!cfg) return;
+
+    emergState = { mode, botId };
+    $('#bEmergTitle').textContent = cfg.title;
+    $('#bEmergDesc').innerHTML = cfg.desc;
+    $('#bEmergReason').value = '';
+    $('#bEmergMsg').textContent = '';
+    const confirmBtn = $('#bEmergConfirm');
+    confirmBtn.textContent = cfg.btn;
+    confirmBtn.className = cfg.btnCls;
+    confirmBtn.disabled = false;
+    document.querySelectorAll('#bEmergChips button').forEach((c) => c.classList.remove('on'));
+    $('#bEmergDlg').classList.remove('hidden');
   }
 
   async function loadScriptsForModal() {
@@ -683,9 +840,74 @@
         document.querySelectorAll('[data-btab]').forEach((x) => x.classList.toggle('on', x === btn));
         $('#bTabOpen').classList.toggle('hidden', bTab !== 'open');
         $('#bTabTrades').classList.toggle('hidden', bTab !== 'trades');
+        $('#bTabLog').classList.toggle('hidden', bTab !== 'log');
       };
     });
     $('#bFilterBot').onchange = renderTables;
+
+    $('#bKillSwitch').onclick = () => openEmergencyModal('kill_all');
+    $('#bCloseAllBtn').onclick = () => openEmergencyModal('close_all');
+    $('#bPauseAllBtn').onclick = () => openEmergencyModal('pause_all');
+    $('#bResumeAllBtn').onclick = () => openEmergencyModal('resume_all');
+
+    $('#bRiskRadar').onclick = (e) => {
+      const btn = e.target.closest('[data-goto-bot]');
+      if (btn) loadInspector(+btn.dataset.gotoBot, true);
+    };
+    $('#bInspAnalysis').onclick = (e) => {
+      const btn = e.target.closest('[data-insp-act]');
+      if (!btn) return;
+      openEmergencyModal(btn.dataset.inspAct === 'stop' ? 'bot_stop' : 'bot_close', +btn.dataset.id);
+    };
+    $('#bTabOpen').onclick = (e) => {
+      const btn = e.target.closest('[data-tbl-act]');
+      if (!btn) return;
+      const id = +btn.dataset.id;
+      if (btn.dataset.tblAct === 'chart') loadInspector(id, true);
+      else if (btn.dataset.tblAct === 'close') openEmergencyModal('bot_close', id);
+    };
+
+    $('#bEmergClose').onclick = $('#bEmergCancel').onclick = () => $('#bEmergDlg').classList.add('hidden');
+    $('#bEmergChips').onclick = (e) => {
+      const b = e.target.closest('[data-reason]');
+      if (!b) return;
+      document.querySelectorAll('#bEmergChips button').forEach((x) => x.classList.toggle('on', x === b));
+      $('#bEmergReason').value = b.dataset.reason;
+    };
+    $('#bEmergForm').onsubmit = async (e) => {
+      e.preventDefault();
+      if (!emergState) return;
+      const btn = $('#bEmergConfirm'), msg = $('#bEmergMsg');
+      btn.disabled = true;
+      msg.textContent = 'Выполнение команды и пересчёт брокера…';
+      msg.style.color = 'var(--mut)';
+      const reason = $('#bEmergReason').value.trim();
+      try {
+        if (emergState.mode === 'bot_close' || emergState.mode === 'bot_stop') {
+          const b = bots.find((x) => x.id === emergState.botId);
+          const act = emergState.mode === 'bot_stop' ? 'stop' : 'close';
+          const px = b ? liveBotMetrics(b).lastPx : undefined;
+          const updated = await api('POST', `bots/${emergState.botId}/${act}`, { reason, price: px });
+          bots = bots.map((x) => (x.id === emergState.botId ? updated : x));
+        } else {
+          const res = await api('POST', 'bots/emergency', { action: emergState.mode, reason, prices: livePrices });
+          bots = res.bots || [];
+        }
+        $('#bEmergDlg').classList.add('hidden');
+        syncWs(); fullRender();
+        if (inspBotId) loadInspector(inspBotId, false);
+      } catch (err) {
+        msg.textContent = err.message;
+        msg.style.color = 'var(--dn)';
+        btn.disabled = false;
+      }
+    };
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        $('#bEmergDlg').classList.add('hidden');
+        $('#bAddDlg').classList.add('hidden');
+      }
+    });
 
     $('#bRefresh').onclick = async () => {
       const btn = $('#bRefresh');
@@ -713,6 +935,10 @@
       const act = btn.dataset.act, id = +btn.dataset.id;
       if (act === 'chart') {
         loadInspector(id, true);
+        return;
+      }
+      if (act === 'close' || act === 'stop') {
+        openEmergencyModal(act === 'stop' ? 'bot_stop' : 'bot_close', id);
         return;
       }
       const b = bots.find((x) => x.id === id);

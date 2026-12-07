@@ -453,9 +453,14 @@ CREATE TABLE IF NOT EXISTS paper_bots (
   last_run_at BIGINT UNSIGNED NULL,
   last_error VARCHAR(500) NULL,
   snapshot_json LONGTEXT NULL,
+  manual_events_json LONGTEXT NULL,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   KEY ix_pb_user (user_id, status),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
+
+-- migration: emergency close & pause events for paper_bots
+ALTER TABLE paper_bots
+  ADD COLUMN manual_events_json LONGTEXT NULL AFTER snapshot_json;
 

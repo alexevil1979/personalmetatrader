@@ -21,6 +21,16 @@
 </header>
 
 <main class="b-main">
+  <section id="bCmdBar" class="b-cmd-bar">
+    <div id="bRiskRadar" class="b-risk-radar">Загрузка риск-радара…</div>
+    <div class="b-cmd-acts">
+      <button id="bKillSwitch" type="button" class="btn-danger" title="Немедленно закрыть все открытые позиции и поставить всех ботов на паузу">🚨 ЭКСТРЕННЫЙ СТОП</button>
+      <button id="bCloseAllBtn" type="button" class="btn-warn" title="Закрыть все текущие открытые позиции (боты продолжат искать новые сигналы)">✕ Закрыть все (<span id="bCloseAllCnt">0</span>)</button>
+      <button id="bPauseAllBtn" type="button" title="Поставить всех работающих ботов на паузу без закрытия уже открытых сделок">❚❚ Пауза всех</button>
+      <button id="bResumeAllBtn" type="button" title="Возобновить работу всех остановленных ботов">▶ Запустить всех</button>
+    </div>
+  </section>
+
   <section id="bSummary" class="b-kpi-bar"></section>
 
   <section id="bInspector" class="b-insp-card hidden">
@@ -59,12 +69,14 @@
       <div class="tabs" style="margin:0;border:none">
         <button type="button" data-btab="open" class="on">Открытые позиции (<span id="bOpenCnt">0</span>)</button>
         <button type="button" data-btab="trades">История сделок (<span id="bTrdCnt">0</span>)</button>
+        <button type="button" data-btab="log">Журнал действий (<span id="bLogCnt">0</span>)</button>
       </div>
       <span class="grow"></span>
       <label class="b-flt">Бот: <select id="bFilterBot"><option value="">Все боты</option></select></label>
     </div>
     <div id="bTabOpen" class="b-tbl-wrap"></div>
     <div id="bTabTrades" class="b-tbl-wrap hidden"></div>
+    <div id="bTabLog" class="b-tbl-wrap hidden"></div>
   </section>
 </main>
 
@@ -114,6 +126,29 @@
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
         <button type="button" id="bAddCancel">Отмена</button>
         <button type="submit" class="btnpri">Запустить со старта сейчас</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="bEmergDlg" class="dlg hidden">
+  <div class="dlgbox" style="width:min(460px,95vw)">
+    <div class="dlghead"><b id="bEmergTitle">Экстренное действие</b><button id="bEmergClose" type="button">✕</button></div>
+    <form id="bEmergForm" class="b-form">
+      <div id="bEmergDesc" class="b-emerg-desc"></div>
+      <div class="b-emerg-chips" id="bEmergChips">
+        <button type="button" data-reason="Обвал рынка">Обвал рынка</button>
+        <button type="button" data-reason="Высокая волатильность">Высокая волатильность</button>
+        <button type="button" data-reason="Новости / ФРС">Новости / ФРС</button>
+        <button type="button" data-reason="Ручная фиксация">Ручная фиксация</button>
+      </div>
+      <label>Причина (запишется в журнал и график)
+        <input id="bEmergReason" maxlength="120" placeholder="Например: резкий сквиз или выход новостей">
+      </label>
+      <div id="bEmergMsg" style="font-size:11px;min-height:16px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button type="button" id="bEmergCancel">Отмена</button>
+        <button type="submit" id="bEmergConfirm" class="btn-danger">Подтвердить</button>
       </div>
     </form>
   </div>

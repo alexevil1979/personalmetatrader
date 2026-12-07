@@ -814,7 +814,11 @@ final class Api
             self::out(PaperBots::chartData($uid, (int) $m[1]));
             return;
         }
-        if (preg_match('#^/api/bots/(\d+)/(pause|resume|reset)$#', $path, $m) && $method === 'POST') {
+        if ($path === '/api/bots/emergency' && $method === 'POST') {
+            self::out(PaperBots::emergency($uid, self::body(8192)));
+            return;
+        }
+        if (preg_match('#^/api/bots/(\d+)/(pause|resume|reset|close|stop)$#', $path, $m) && $method === 'POST') {
             $b = file_get_contents('php://input') ? self::body(2048) : [];
             self::out(PaperBots::action($uid, (int) $m[1], $m[2], $b));
             return;

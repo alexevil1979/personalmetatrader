@@ -35,6 +35,9 @@ function ruExitLabel(comment, net) {
   else if (/^NY Close$/i.test(c)) tag = 'Конец NY';
   else if (/^Exit [LS]$/i.test(c)) tag = 'Смена тренда';
   else if (/^Стрелка /i.test(c)) tag = c;
+  else if (/^Экстр\./i.test(c)) tag = 'Экстр.';
+  else if (/^Ручн\./i.test(c)) tag = 'Ручн.';
+  else if (/^Закрыть все/i.test(c)) tag = 'Закр. все';
   else if (/^reverse by /i.test(c)) tag = 'Переворот';
   else if (c && c.length <= 12) tag = c;
   const amt = (net >= 0 ? '+' : '') + (Math.abs(net) >= 100 ? net.toFixed(0) : net.toFixed(2)) + '$';
@@ -47,9 +50,19 @@ class Broker {
     this.cash = cfg.capital; this.commissionTotal = 0; this.equity = []; this.peak = cfg.capital; this.trough = cfg.capital;
     this.maxDD = 0; this.maxDDPct = 0; this.maxRunUp = 0; this.maxRunUpPct = 0;
     this.lastEquity = cfg.capital; this.openProfit = 0; this.exposedBars = 0; this.totalBars = 0;
+    this.fcIdx = 0;
   }
   get C() { return this.P.C; }
   tick() { return this.cfg.mintick || 0.01; }
+  isBlocked(sec) {
+    const bw = this.cfg.blockWindows;
+    if (!bw || !bw.length) return false;
+    for (let k = 0; k < bw.length; k++) {
+      const w = bw[k];
+      if (w && sec >= (w.from || 0) && sec <= (w.to || 0)) return true;
+    }
+    return false;
+  }
 
   // ---------- accounting ----------
   commission(price, qty) {
@@ -96,6 +109,7 @@ class Broker {
   place(o) {
     const i = this.C.i, c = this.C.close.arr[i];
     if (this.cfg.startTime && this.C.time.arr[i] / 1000 < this.cfg.startTime) return;
+    if (o.kind !== 'close' && this.isBlocked(this.C.time.arr[i] / 1000)) return;
     o.qty = o.kind === 'close' ? o.qty : this.qtyFor(o.qty, c); o.bar = i;
     if (o.kind !== 'close' || o.id !== undefined) this.orders = this.orders.filter((x) => !(x.kind === o.kind && x.id === o.id && o.kind !== 'close'));
     if (this.cfg.poc && o.limit === undefined && o.stop === undefined) { this.execute(o, c, i); return; }
@@ -212,7 +226,27 @@ class Broker {
       if (!this.open.some((t) => p.from === undefined || p.from === '' || t.id === p.from)) this.exits.delete(xid);
     }
   }
-  afterBar(i) { this.mark(i); }
+  afterBar(i) {
+    const fc = this.cfg.forceCloses;
+    if (fc && this.fcIdx < fc.length) {
+      const barSec = this.C.time.arr[i] / 1000;
+      const nextSec = i + 1 < this.C.time.arr.length ? this.C.time.arr[i + 1] / 1000 : Infinity;
+      while (this.fcIdx < fc.length) {
+        const ev = fc[this.fcIdx];
+        const evT = Number(ev.time || 0);
+        if (i === 0 && evT < barSec) { this.fcIdx++; continue; }
+        if (evT >= nextSec) break;
+        this.fcIdx++;
+        if (this.open.length) {
+          const px = (typeof ev.price === 'number' && Number.isFinite(ev.price) && ev.price > 0) ? ev.price : this.C.close.arr[i];
+          this.closeTrades(this.open.slice(), px, ev.reason || 'Экстр. закрытие', i);
+        }
+        this.orders = [];
+        this.exits.clear();
+      }
+    }
+    this.mark(i);
+  }
 
   // ---------- results ----------
   summaryOf(list) {

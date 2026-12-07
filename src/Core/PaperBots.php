@@ -111,31 +111,156 @@ final class PaperBots
     {
         $row = self::rawRow($uid, $id);
         $pdo = Db::pdo();
+        $now = time();
+        $reason = mb_substr(trim((string) ($b['reason'] ?? '')), 0, 120);
+        $clientPx = isset($b['price']) && is_numeric($b['price']) ? (float) $b['price'] : null;
+
         if ($act === 'pause') {
             if ($row['status'] !== 'paused') {
+                self::appendEvents($id, $row['manual_events_json'] ?? null, [[
+                    'type' => 'pause',
+                    'time' => $now,
+                    'reason' => $reason !== '' ? $reason : 'Пауза вручную',
+                ]]);
                 $pdo->prepare("UPDATE paper_bots SET status='paused', paused_at=? WHERE id=? AND user_id=?")
-                    ->execute([time(), $id, $uid]);
+                    ->execute([$now, $id, $uid]);
             }
             return self::get($uid, $id);
         }
         if ($act === 'resume') {
+            $evs = [];
+            if (!empty($row['paused_at'])) {
+                $evs[] = ['type' => 'block', 'from' => (int) $row['paused_at'], 'to' => $now];
+            }
+            $evs[] = ['type' => 'resume', 'time' => $now, 'reason' => $reason !== '' ? $reason : 'Возобновление работы'];
+            self::appendEvents($id, $row['manual_events_json'] ?? null, $evs);
             $pdo->prepare("UPDATE paper_bots SET status='running', paused_at=NULL WHERE id=? AND user_id=?")
                 ->execute([$id, $uid]);
+            return self::evaluateRow(self::rawRow($uid, $id));
+        }
+        if ($act === 'close') {
+            $fillPx = self::resolveFillPrice($row, $clientPx);
+            $why = $reason !== '' ? ('Ручн. ' . $reason) : 'Ручн. закрытие';
+            self::appendEvents($id, $row['manual_events_json'] ?? null, [[
+                'type' => 'close',
+                'time' => $now,
+                'price' => $fillPx,
+                'reason' => $why,
+            ]]);
+            return self::evaluateRow(self::rawRow($uid, $id));
+        }
+        if ($act === 'stop') {
+            $fillPx = self::resolveFillPrice($row, $clientPx);
+            $why = $reason !== '' ? ('Экстр. ' . $reason) : 'Экстр. стоп бота';
+            self::appendEvents($id, $row['manual_events_json'] ?? null, [
+                ['type' => 'close', 'time' => $now, 'price' => $fillPx, 'reason' => $why],
+                ['type' => 'emergency_stop', 'time' => $now, 'price' => $fillPx, 'reason' => $why],
+            ]);
+            $pdo->prepare("UPDATE paper_bots SET status='paused', paused_at=? WHERE id=? AND user_id=?")
+                ->execute([$now, $id, $uid]);
             return self::evaluateRow(self::rawRow($uid, $id));
         }
         if ($act === 'reset') {
             $cap = isset($b['initial_capital']) && is_numeric($b['initial_capital'])
                 ? max(10.0, min(1e7, (float) $b['initial_capital']))
                 : (float) $row['initial_capital'];
-            $now = time();
-            $pdo->prepare("UPDATE paper_bots SET initial_capital=?, status='running', started_at=?, paused_at=NULL, last_error=NULL WHERE id=? AND user_id=?")
-                ->execute([round($cap, 2), $now, $id, $uid]);
+            $resetEv = json_encode([['type' => 'reset', 'time' => $now, 'reason' => $reason !== '' ? $reason : 'Сброс баланса']], JSON_UNESCAPED_UNICODE);
+            $pdo->prepare("UPDATE paper_bots SET initial_capital=?, status='running', started_at=?, paused_at=NULL, last_error=NULL, manual_events_json=? WHERE id=? AND user_id=?")
+                ->execute([round($cap, 2), $now, $resetEv, $id, $uid]);
             return self::evaluateRow(self::rawRow($uid, $id));
         }
         if ($act === 'refresh') {
             return self::evaluateRow($row);
         }
         throw new InvalidArgumentException('Неизвестное действие');
+    }
+
+    /** Mass emergency control across all user's bots: kill_all, close_all, pause_all, resume_all. */
+    public static function emergency(int $uid, array $b): array
+    {
+        $act = (string) ($b['action'] ?? '');
+        if (!in_array($act, ['kill_all', 'close_all', 'pause_all', 'resume_all'], true)) {
+            throw new InvalidArgumentException('Неизвестное экстренное действие');
+        }
+        $prices = is_array($b['prices'] ?? null) ? $b['prices'] : [];
+        $reason = mb_substr(trim((string) ($b['reason'] ?? '')), 0, 120);
+        $pdo = Db::pdo();
+        $st = $pdo->prepare('SELECT * FROM paper_bots WHERE user_id=? ORDER BY id ASC');
+        $st->execute([$uid]);
+        $rows = $st->fetchAll();
+
+        $now = time();
+        $cntBots = 0;
+        $cntClosed = 0;
+
+        foreach ($rows as $r) {
+            $bid = (int) $r['id'];
+            $sym = (string) $r['symbol'];
+            $snap = !empty($r['snapshot_json']) ? json_decode((string) $r['snapshot_json'], true) : [];
+            $hasOpen = !empty($snap['openTrades']);
+            $clientPx = isset($prices[$sym]) && is_numeric($prices[$sym]) ? (float) $prices[$sym] : null;
+
+            if ($act === 'kill_all') {
+                if ($hasOpen || $r['status'] === 'running') {
+                    $evs = [];
+                    $fillPx = null;
+                    if ($hasOpen) {
+                        $fillPx = self::resolveFillPrice($r, $clientPx);
+                        $evs[] = ['type' => 'close', 'time' => $now, 'price' => $fillPx, 'reason' => $reason !== '' ? ('Экстр. ' . $reason) : 'Экстр. СТОП'];
+                        $cntClosed++;
+                    }
+                    $evs[] = ['type' => 'emergency_stop', 'time' => $now, 'price' => $fillPx, 'reason' => $reason !== '' ? $reason : 'Экстренный стоп всех ботов'];
+                    self::appendEvents($bid, $r['manual_events_json'] ?? null, $evs);
+                    $pdo->prepare("UPDATE paper_bots SET status='paused', paused_at=? WHERE id=? AND user_id=?")
+                        ->execute([$now, $bid, $uid]);
+                    self::evaluateRow(self::rawRow($uid, $bid));
+                    $cntBots++;
+                }
+            } elseif ($act === 'close_all') {
+                if ($hasOpen) {
+                    $fillPx = self::resolveFillPrice($r, $clientPx);
+                    self::appendEvents($bid, $r['manual_events_json'] ?? null, [[
+                        'type' => 'close',
+                        'time' => $now,
+                        'price' => $fillPx,
+                        'reason' => $reason !== '' ? ('Закрыть все: ' . $reason) : 'Закрыть все позиции',
+                    ]]);
+                    self::evaluateRow(self::rawRow($uid, $bid));
+                    $cntClosed++;
+                    $cntBots++;
+                }
+            } elseif ($act === 'pause_all') {
+                if ($r['status'] === 'running') {
+                    self::appendEvents($bid, $r['manual_events_json'] ?? null, [[
+                        'type' => 'pause',
+                        'time' => $now,
+                        'reason' => $reason !== '' ? $reason : 'Пауза всех ботов',
+                    ]]);
+                    $pdo->prepare("UPDATE paper_bots SET status='paused', paused_at=? WHERE id=? AND user_id=?")
+                        ->execute([$now, $bid, $uid]);
+                    $cntBots++;
+                }
+            } elseif ($act === 'resume_all') {
+                if ($r['status'] === 'paused') {
+                    $evs = [];
+                    if (!empty($r['paused_at'])) {
+                        $evs[] = ['type' => 'block', 'from' => (int) $r['paused_at'], 'to' => $now];
+                    }
+                    $evs[] = ['type' => 'resume', 'time' => $now, 'reason' => $reason !== '' ? $reason : 'Запуск всех ботов'];
+                    self::appendEvents($bid, $r['manual_events_json'] ?? null, $evs);
+                    $pdo->prepare("UPDATE paper_bots SET status='running', paused_at=NULL WHERE id=? AND user_id=?")
+                        ->execute([$bid, $uid]);
+                    self::evaluateRow(self::rawRow($uid, $bid));
+                    $cntBots++;
+                }
+            }
+        }
+
+        return [
+            'bots' => self::list($uid),
+            'affected' => ['bots' => $cntBots, 'closedPositions' => $cntClosed],
+            'serverTime' => time(),
+        ];
     }
 
     public static function delete(int $uid, int $id): void
@@ -298,6 +423,28 @@ final class PaperBots
         $info->execute([$cat, $sym]);
         $si = $info->fetch() ?: ['price_scale' => 2, 'tick_size' => 0.01];
 
+        $events = self::decodeEvents($row['manual_events_json'] ?? null);
+        $forceCloses = [];
+        $blockWindows = [];
+        foreach ($events as $ev) {
+            $tp = (string) ($ev['type'] ?? '');
+            if ($tp === 'close' && (int) ($ev['time'] ?? 0) >= $startedAt) {
+                $forceCloses[] = [
+                    'time' => (int) $ev['time'],
+                    'price' => isset($ev['price']) && is_numeric($ev['price']) ? (float) $ev['price'] : null,
+                    'reason' => (string) ($ev['reason'] ?? 'Экстр. закрытие'),
+                ];
+            } elseif ($tp === 'block' && (int) ($ev['to'] ?? 0) >= $startedAt) {
+                $blockWindows[] = [
+                    'from' => (int) ($ev['from'] ?? 0),
+                    'to' => (int) $ev['to'],
+                ];
+            }
+        }
+        if ($row['status'] === 'paused' && !empty($row['paused_at'])) {
+            $blockWindows[] = ['from' => (int) $row['paused_at'], 'to' => $endTs];
+        }
+
         $res = Scripts::exec([
             'mode' => 'run', 'lang' => 'pine', 'source' => $source, 'candles' => $candles,
             'inputs' => (object) $inputs, 'extra' => (object) $extra,
@@ -308,6 +455,8 @@ final class PaperBots
                 'commission_type' => 'percent',
                 'commission_value' => $comm,
                 'start_time' => $startedAt,
+                'force_closes' => $forceCloses,
+                'block_windows' => $blockWindows,
             ],
         ], 55);
 
@@ -1020,6 +1169,52 @@ final class PaperBots
         ];
     }
 
+    private static function decodeEvents(?string $json): array
+    {
+        if (!$json) {
+            return [];
+        }
+        $arr = json_decode($json, true);
+        return is_array($arr) ? array_values(array_filter($arr, 'is_array')) : [];
+    }
+
+    private static function appendEvents(int $id, ?string $curJson, array $newEvs): array
+    {
+        $events = self::decodeEvents($curJson);
+        foreach ($newEvs as $ev) {
+            $events[] = $ev;
+        }
+        if (count($events) > 100) {
+            $events = array_slice($events, -100);
+        }
+        Db::pdo()->prepare('UPDATE paper_bots SET manual_events_json=? WHERE id=?')
+            ->execute([json_encode($events, JSON_UNESCAPED_UNICODE), $id]);
+        return $events;
+    }
+
+    private static function resolveFillPrice(array $row, ?float $clientPx): float
+    {
+        $mktPx = 0.0;
+        try {
+            $fresh = Market::candles((string) $row['category'], (string) $row['symbol'], (string) $row['tf'], null, 2);
+            if ($fresh) {
+                $mktPx = (float) ($fresh[count($fresh) - 1]['close'] ?? 0);
+            }
+        } catch (\Throwable) {
+            // fallback to latest snapshot price
+        }
+        if ($mktPx <= 0.0 && !empty($row['snapshot_json'])) {
+            $snap = json_decode((string) $row['snapshot_json'], true);
+            $mktPx = (float) ($snap['lastPrice'] ?? 0);
+        }
+        if ($clientPx !== null && $clientPx > 0.0) {
+            if ($mktPx <= 0.0 || abs($clientPx - $mktPx) / $mktPx <= 0.05) {
+                return $clientPx;
+            }
+        }
+        return $mktPx > 0.0 ? $mktPx : (float) ($clientPx ?? 0.0);
+    }
+
     private static function rawRow(int $uid, int $id): array
     {
         $st = Db::pdo()->prepare('SELECT * FROM paper_bots WHERE id=? AND user_id=?');
@@ -1054,6 +1249,10 @@ final class PaperBots
             'last_run_at' => $r['last_run_at'] !== null ? (int) $r['last_run_at'] : null,
             'last_error' => $r['last_error'],
             'snapshot' => is_array($snap) ? $snap : null,
+            'events' => array_slice(array_values(array_filter(
+                self::decodeEvents($r['manual_events_json'] ?? null),
+                static fn(array $e): bool => ($e['type'] ?? '') !== 'block'
+            )), -40),
         ];
     }
 }

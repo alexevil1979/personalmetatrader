@@ -664,3 +664,38 @@ body.light .bi-badge.flat{color:#2962ff}
 .bot-card.inspected{border-color:var(--accent);box-shadow:0 0 0 1px rgba(41,98,255,.35)}
 .bc-chart-btn{background:rgba(41,98,255,.15)!important;border-color:var(--accent)!important;color:#8cb4ff!important;font-weight:600}
 body.light .bc-chart-btn{color:#2962ff!important}
+.b-cmd-bar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:10px 14px}
+.b-risk-radar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:12px}
+.b-risk-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 9px;border-radius:6px;background:var(--panel2);border:1px solid var(--border);color:var(--text);font-size:11.5px;white-space:nowrap}
+.b-risk-pill b{font-weight:700}
+.b-risk-pill.ok{border-color:rgba(38,166,154,.4);background:rgba(38,166,154,.1)}
+.b-risk-pill.warn{border-color:rgba(255,152,0,.5);background:rgba(255,152,0,.12);color:#ffb74d}
+.b-risk-pill.danger{border-color:rgba(239,83,80,.6);background:rgba(239,83,80,.15);color:#ef5350}
+body.light .b-risk-pill.warn{color:#b26a00}
+.b-risk-link{cursor:pointer}
+.b-risk-link:hover{border-color:var(--accent)}
+.b-cmd-acts{display:flex;flex-wrap:wrap;align-items:center;gap:7px}
+.btn-danger{background:rgba(239,83,80,.18)!important;border:1px solid rgba(239,83,80,.65)!important;color:#ff8a80!important;font-weight:700!important;padding:6px 11px;border-radius:6px;cursor:pointer}
+.btn-danger:hover:not(:disabled){background:#ef5350!important;color:#fff!important}
+body.light .btn-danger{color:#c62828!important}
+body.light .btn-danger:hover:not(:disabled){color:#fff!important}
+.btn-warn{background:rgba(255,152,0,.15)!important;border:1px solid rgba(255,152,0,.55)!important;color:#ffb74d!important;font-weight:600!important;padding:6px 11px;border-radius:6px;cursor:pointer}
+.btn-warn:hover:not(:disabled){background:#ff9800!important;color:#111!important}
+body.light .btn-warn{color:#b26a00!important}
+.btn-danger:disabled,.btn-warn:disabled,.b-cmd-acts button:disabled{opacity:.45;cursor:not-allowed}
+.b-emerg-desc{background:var(--panel2);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-size:12.5px;line-height:1.45}
+.b-emerg-chips{display:flex;flex-wrap:wrap;gap:6px}
+.b-emerg-chips button{font-size:11px;padding:4px 8px;border-radius:999px;background:var(--panel2);border:1px solid var(--border);color:var(--mut);cursor:pointer}
+.b-emerg-chips button:hover,.b-emerg-chips button.on{border-color:var(--accent);color:var(--text);background:rgba(41,98,255,.15)}
+.bi-emerg-row{display:flex;gap:8px;flex-wrap:wrap;padding-top:4px}
+.bi-emerg-row button{flex:1;min-width:130px;font-size:11.5px;padding:6px 8px}
+.bc-btn-warn{border-color:rgba(255,152,0,.55)!important;color:#ffb74d!important}
+.bc-btn-danger{border-color:rgba(239,83,80,.6)!important;color:#ff8a80!important}
+body.light .bc-btn-warn{color:#b26a00!important}
+body.light .bc-btn-danger{color:#c62828!important}
+.b-log-badge{display:inline-block;padding:2px 7px;border-radius:5px;font-size:11px;font-weight:700}
+.b-log-badge.stop{background:rgba(239,83,80,.18);color:#ef5350}
+.b-log-badge.close{background:rgba(255,152,0,.18);color:#ff9800}
+.b-log-badge.pause{background:rgba(158,158,158,.2);color:var(--mut)}
+.b-log-badge.resume{background:rgba(38,166,154,.18);color:#26a69a}
+.b-log-badge.reset{background:rgba(41,98,255,.16);color:#6ea8fe}
