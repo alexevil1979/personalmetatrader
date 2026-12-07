@@ -21,7 +21,7 @@ foreach (explode(";\n", $sql) as $raw) {
         $n++;
     } catch (PDOException $e) {
         // idempotent re-runs: duplicate column/key/index means the migration is already applied
-        if (!in_array($e->errorInfo[1] ?? 0, [1060, 1061, 1062], true)) {
+        if (!in_array($e->errorInfo[1] ?? 0, [1060, 1061, 1062, 1091, 1176], true)) {
             throw $e;
         }
         echo 'skip: ' . $e->getMessage() . "\n";
