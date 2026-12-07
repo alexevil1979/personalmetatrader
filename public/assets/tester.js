@@ -9,6 +9,11 @@
   let csrf = '', tChart = null, tLast = null, tShown = 0, tPctMode = false, tTab = 'over', optRows = [], curInputsMeta = [];
 
   const PRESETS = {
+    bot7_noise: {
+      scriptName: 'Bot 7: Noise Band + ER [Algovibes] PRO',
+      cat: 'linear', sym: 'ETHUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO Универсал (H1): ER>0.30 + NoiseBand 14д + Пир.2× + 7д (Риск 3%)' },
+    },
     bot1_sqz: {
       scriptName: 'Bot 1: Squeeze Momentum [LazyBear] PRO',
       cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
