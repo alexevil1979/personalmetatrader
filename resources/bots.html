@@ -23,6 +23,22 @@
 <main class="b-main">
   <section id="bSummary" class="b-kpi-bar"></section>
 
+  <section id="bInspector" class="b-insp-card hidden">
+    <div class="b-sec-head b-insp-head">
+      <div class="b-insp-tabs" id="bInspTabs"></div>
+      <span class="grow"></span>
+      <span id="bInspPx" class="b-insp-px"></span>
+      <button id="bInspReload" type="button" title="Обновить график и пересчитать уровни">↻ График</button>
+    </div>
+    <div class="b-insp-body">
+      <div class="b-insp-chart-col">
+        <div id="bCandleChart"></div>
+        <div id="bInspLegend" class="b-insp-legend"></div>
+      </div>
+      <aside id="bInspAnalysis" class="b-insp-analysis">Загрузка графика и анализа…</aside>
+    </div>
+  </section>
+
   <section class="b-chart-card">
     <div class="b-sec-head">
       <b>Кривая капитала (Paper 24/7)</b>

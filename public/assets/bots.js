@@ -8,6 +8,7 @@
   let csrf = '', bots = [], chart = null, chartSeries = [], chartMode = 'bots', bTab = 'open';
   let livePrices = {}, ws = null, wsSubs = '', wsTimer = null, renderRaf = null;
   let scriptsList = [];
+  let inspBotId = 0, inspData = null, cChart = null, cMain = null, cExtras = [], cPriceLines = [], cMarkersApi = null;
 
   async function api(m, p, body) {
     const o = { method: m, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf } };
@@ -22,12 +23,12 @@
     const light = t === 'light';
     document.documentElement.classList.toggle('light', light);
     document.body.classList.toggle('light', light);
-    if (chart) {
-      chart.applyOptions({
-        layout: { background: { color: light ? '#ffffff' : '#0e1117' }, textColor: light ? '#1b1f2a' : '#d1d4dc' },
-        grid: { vertLines: { color: light ? '#e5e8ef' : '#1b212e' }, horzLines: { color: light ? '#e5e8ef' : '#1b212e' } },
-      });
-    }
+    const themeOpts = {
+      layout: { background: { color: light ? '#ffffff' : '#0e1117' }, textColor: light ? '#1b1f2a' : '#d1d4dc' },
+      grid: { vertLines: { color: light ? '#e5e8ef' : '#1b212e' }, horzLines: { color: light ? '#e5e8ef' : '#1b212e' } },
+    };
+    if (chart) chart.applyOptions(themeOpts);
+    if (cChart) cChart.applyOptions(themeOpts);
   }
 
   function fmtUsd(v, sign = false) {
@@ -213,6 +214,229 @@
     chart.timeScale().fitContent();
   }
 
+  function initCandleChart() {
+    if (cChart) return;
+    const light = document.body.classList.contains('light');
+    cChart = LightweightCharts.createChart($('#bCandleChart'), {
+      autoSize: true,
+      layout: { background: { color: light ? '#ffffff' : '#0e1117' }, textColor: light ? '#1b1f2a' : '#d1d4dc' },
+      grid: { vertLines: { color: light ? '#e5e8ef' : '#1b212e' }, horzLines: { color: light ? '#e5e8ef' : '#1b212e' } },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      rightPriceScale: { borderColor: '#262d3a' },
+      timeScale: { borderColor: '#262d3a', timeVisible: true, rightOffset: 8 },
+    });
+    cMain = cChart.addSeries(LightweightCharts.CandlestickSeries, {
+      upColor: '#26a69a', downColor: '#ef5350',
+      borderUpColor: '#26a69a', borderDownColor: '#ef5350',
+      wickUpColor: '#26a69a', wickDownColor: '#ef5350',
+    });
+    cMarkersApi = LightweightCharts.createSeriesMarkers(cMain, []);
+  }
+
+  function renderInspTabs() {
+    if (!bots.length) { $('#bInspector').classList.add('hidden'); return; }
+    $('#bInspector').classList.remove('hidden');
+    $('#bInspTabs').innerHTML = bots.map((b, idx) => {
+      const col = COLORS[idx % COLORS.length];
+      return `<button type="button" class="b-insp-tab${b.id === inspBotId ? ' on' : ''}" data-insp="${b.id}">
+        <span class="b-insp-dot" style="background:${col}"></span>
+        <span>${esc(b.name)}</span>
+      </button>`;
+    }).join('');
+  }
+
+  function clearInspectorOverlays() {
+    cExtras.forEach((s) => { try { cChart.removeSeries(s); } catch { /* ignore */ } });
+    cExtras = [];
+    if (cMain) {
+      cPriceLines.forEach((pl) => { try { cMain.removePriceLine(pl); } catch { /* ignore */ } });
+    }
+    cPriceLines = [];
+  }
+
+  function renderInspAnalysis() {
+    const box = $('#bInspAnalysis');
+    if (!inspData || !inspData.analysis) { box.innerHTML = 'Нет данных анализа'; return; }
+    const bot = inspData.bot || {};
+    const an = inspData.analysis || {};
+    const candles = inspData.candles || [];
+    const lastC = candles[candles.length - 1] || {};
+    const livePx = (bot.status === 'running' && livePrices[bot.symbol]) ? livePrices[bot.symbol] : Number(lastC.close || 0);
+    const fmtDist = (target) => {
+      if (!Number.isFinite(Number(target)) || !livePx) return '';
+      const p = ((Number(target) - livePx) / livePx) * 100;
+      return `${p >= 0 ? '+' : '−'}${Math.abs(p).toFixed(2)}%`;
+    };
+    const clsDir = an.direction === 'LONG' ? 'open-l' : 'open-s';
+
+    let mainHtml = '';
+    if (an.mode === 'open' && an.position) {
+      const pos = an.position;
+      const openRow = (bot.snapshot && bot.snapshot.openTrades) ? bot.snapshot.openTrades : [];
+      const dirNum = an.direction === 'LONG' ? 1 : -1;
+      let upnlLive = pos.unrealizedPnl;
+      if (openRow.length && livePx > 0) {
+        upnlLive = openRow.reduce((s, o) => s + dirNum * (livePx - Number(o.price || 0)) * Number(o.qty || 0), 0);
+      }
+      mainHtml = `
+        <div class="bi-top">
+          <span class="bi-badge ${clsDir}">В ПОЗИЦИИ: ${esc(an.direction)} (${pos.legsCount} ${pos.legsCount === 1 ? 'нога' : 'ноги'})</span>
+          <b class="${upnlLive >= 0 ? 'up' : 'dn'}">${fmtUsd(upnlLive, true)}</b>
+        </div>
+        <div class="bi-box">
+          <div class="bi-box-title">Активная позиция и уровни</div>
+          <div class="bi-kv-grid">
+            <div class="bi-kv"><span>Средний вход</span><b>${fmtPx(pos.avgEntry)}</b></div>
+            <div class="bi-kv"><span>Объём / Номинал</span><b>${Number(pos.totalQty).toFixed(4)} (~$${Math.round(pos.totalQty * livePx)})</b></div>
+            <div class="bi-kv"><span>SL 1-й ноги</span><b class="dn">${pos.sl0 !== null ? `${fmtPx(pos.sl0)} (${fmtDist(pos.sl0)})` : '—'}</b></div>
+            <div class="bi-kv"><span>Цель пирамидинга</span><b style="color:#ff9800">${pos.pyrTarget !== null ? `${fmtPx(pos.pyrTarget)} (${fmtDist(pos.pyrTarget)})` : 'Макс. ног'}</b></div>
+          </div>
+          ${pos.legs && pos.legs.length ? `<div class="bi-legs">${pos.legs.map((l) => {
+            const lpnl = dirNum * (livePx - Number(l.price || 0)) * Number(l.qty || 0);
+            return `<div class="bi-leg-row"><span>${esc(l.tag)} @ ${fmtPx(l.price)}</span><b class="${lpnl >= 0 ? 'up' : 'dn'}">${fmtUsd(lpnl, true)}</b></div>`;
+          }).join('')}</div>` : ''}
+        </div>`;
+    } else if (an.plan) {
+      const pl = an.plan;
+      mainHtml = `
+        <div class="bi-top">
+          <span class="bi-badge flat">ПОИСК ВХОДА: ${esc(pl.side)}</span>
+          <span style="font-size:11px;color:${an.macroAligned ? '#26a69a' : '#ff9800'};font-weight:600">
+            ${an.macroAligned ? '● Фильтры D1+H1 согласованы' : '● Есть конфликт D1/H1'}
+          </span>
+        </div>
+        <div class="bi-box">
+          <div class="bi-box-title">Планируемая сделка (${esc(pl.triggerLabel)})</div>
+          <div class="bi-kv-grid">
+            <div class="bi-kv"><span>Триггер входа</span><b class="${pl.side === 'LONG' ? 'up' : 'dn'}">${pl.triggerPrice !== null ? `${fmtPx(pl.triggerPrice)} (${fmtDist(pl.triggerPrice)})` : 'По сигналу'}</b></div>
+            <div class="bi-kv"><span>План. размер</span><b>~$${Math.round(pl.estNotionalUsd)} (${pl.estLev}× · риск $${pl.estRiskUsd.toFixed(1)})</b></div>
+            <div class="bi-kv"><span>План. Стоп (SL)</span><b class="dn">${pl.slPrice !== null ? fmtPx(pl.slPrice) : '—'}</b></div>
+            <div class="bi-kv"><span>План. Доливка 1</span><b style="color:#ff9800">${pl.pyr1Price !== null ? `${fmtPx(pl.pyr1Price)} (+${pl.pyr1R}R)` : 'Выкл'}</b></div>
+          </div>
+        </div>`;
+    }
+
+    const chkHtml = (an.checklist || []).length ? `
+      <div class="bi-box">
+        <div class="bi-box-title">Чек-лист условий сейчас</div>
+        <div class="bi-chk">${an.checklist.map((c) => `
+          <div class="bi-chk-row">
+            <span class="bi-chk-ic ${c.ok ? 'ok' : 'no'}">${c.ok ? '✓' : '✗'}</span>
+            <div><b>${esc(c.label)}:</b> <span style="color:var(--mut)">${esc(c.value)}</span></div>
+          </div>`).join('')}
+        </div>
+      </div>` : '';
+
+    const stepsHtml = (an.nextSteps || []).length ? `
+      <div class="bi-box">
+        <div class="bi-box-title">Что будет дальше</div>
+        <ul class="bi-steps">${an.nextSteps.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>
+      </div>` : '';
+
+    box.innerHTML = mainHtml + chkHtml + stepsHtml;
+  }
+
+  function updateInspLivePrice() {
+    if (!inspData || !inspData.bot) return;
+    const bot = inspData.bot;
+    const candles = inspData.candles || [];
+    const last = candles[candles.length - 1];
+    const px = (bot.status === 'running' && livePrices[bot.symbol]) ? livePrices[bot.symbol] : Number(last ? last.close : 0);
+    if (!px) return;
+    $('#bInspPx').innerHTML = `${esc(bot.symbol)} · ${esc(TF_LBL[bot.tf] || bot.tf)}: <b>${fmtPx(px)}</b>`;
+    if (cMain && last) {
+      cMain.update({
+        time: last.time,
+        open: last.open,
+        high: Math.max(last.high, px),
+        low: Math.min(last.low, px),
+        close: px,
+      });
+    }
+    renderInspAnalysis();
+  }
+
+  function renderInspector() {
+    if (!inspData) return;
+    renderInspTabs();
+    initCandleChart();
+    clearInspectorOverlays();
+
+    const candles = inspData.candles || [];
+    cMain.setData(candles);
+    const digits = Math.min(6, Math.max(2, Number(inspData.digits || 2)));
+    cMain.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove: Number(inspData.tickSize || 0.01) } });
+
+    const legendItems = [];
+    for (const pl of inspData.plots || []) {
+      const isLvl = /^(SL|Стоп|Уровень|Пирамида)/i.test(pl.title);
+      const ls = cChart.addSeries(LightweightCharts.LineSeries, {
+        color: pl.color || '#2962ff',
+        lineWidth: isLvl ? 1 : Math.min(2, pl.width || 1),
+        lineStyle: isLvl ? LightweightCharts.LineStyle.Dashed : LightweightCharts.LineStyle.Solid,
+        priceLineVisible: false,
+        lastValueVisible: !isLvl,
+        crosshairMarkerVisible: false,
+        title: pl.title,
+      });
+      ls.setData(pl.data || []);
+      cExtras.push(ls);
+      legendItems.push(`<span class="b-leg-item"><span class="b-leg-sw" style="background:${esc(pl.color || '#2962ff')}"></span>${esc(pl.title)}</span>`);
+    }
+
+    const lines = (inspData.analysis && inspData.analysis.priceLines) ? inspData.analysis.priceLines : [];
+    for (const l of lines) {
+      const pl = cMain.createPriceLine({
+        price: Number(l.price),
+        color: l.color || '#ff9800',
+        lineWidth: 1,
+        lineStyle: l.lineStyle === 0 ? LightweightCharts.LineStyle.Solid : (l.lineStyle === 3 ? LightweightCharts.LineStyle.Dotted : LightweightCharts.LineStyle.Dashed),
+        axisLabelVisible: true,
+        title: l.title || '',
+      });
+      cPriceLines.push(pl);
+      legendItems.push(`<span class="b-leg-item"><span class="b-leg-sw" style="background:${esc(l.color || '#ff9800')};height:2px"></span>${esc(l.title)}: ${fmtPx(l.price)}</span>`);
+    }
+
+    $('#bInspLegend').innerHTML = legendItems.join('');
+
+    const markers = (inspData.markers || []).map((m) => ({
+      time: m.time,
+      position: m.position,
+      color: m.color,
+      shape: m.shape,
+      text: m.text,
+    }));
+    if (cMarkersApi && typeof cMarkersApi.setMarkers === 'function') {
+      cMarkersApi.setMarkers(markers);
+    }
+
+    if (candles.length > 0) {
+      const fromIdx = Math.max(0, candles.length - 105);
+      cChart.timeScale().setVisibleRange({ from: candles[fromIdx].time, to: candles[candles.length - 1].time + 3600 });
+    }
+    updateInspLivePrice();
+  }
+
+  async function loadInspector(botId, scroll = false) {
+    if (!botId) return;
+    inspBotId = botId;
+    renderInspTabs();
+    renderGrid();
+    $('#bInspAnalysis').innerHTML = '<div style="color:var(--mut);padding:12px">Расчёт индикаторов и уровней…</div>';
+    if (scroll) {
+      $('#bInspector').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+    try {
+      inspData = await api('GET', `bots/${botId}/chart`);
+      if (inspBotId === botId) {
+        renderInspector();
+      }
+    } catch (e) {
+      $('#bInspAnalysis').innerHTML = `<div class="bc-err">Ошибка загрузки графика: ${esc(e.message)}</div>`;
+    }
+  }
+
   function renderGrid() {
     if (!bots.length) {
       $('#bGrid').innerHTML = `<div class="bot-empty">
@@ -257,7 +481,7 @@
         </div>`;
       }
 
-      return `<div class="bot-card${isRun ? '' : ' paused'}" data-bid="${b.id}">
+      return `<div class="bot-card${isRun ? '' : ' paused'}${b.id === inspBotId ? ' inspected' : ''}" data-bid="${b.id}">
         <div class="bc-head">
           <span class="bc-dot" style="background:${dotCol}"></span>
           <b class="bc-name">${esc(b.name)}</b>
@@ -279,6 +503,7 @@
         </div>
         ${b.last_error ? `<div class="bc-err">Ошибка: ${esc(b.last_error)}</div>` : ''}
         <div class="bc-acts">
+          <button type="button" class="bc-chart-btn" data-act="chart" data-id="${b.id}">📈 График и план</button>
           <button type="button" data-act="${isRun ? 'pause' : 'resume'}" data-id="${b.id}">${isRun ? 'Пауза' : 'Продолжить'}</button>
           <button type="button" data-act="reset" data-id="${b.id}" title="Сбросить историю и начать с $500 прямо сейчас">Сброс $${lm.cap.toFixed(0)}</button>
           <a class="bc-link" href="/tester?category=${encodeURIComponent(b.category)}&symbol=${encodeURIComponent(b.symbol)}&tf=${encodeURIComponent(b.tf)}" target="_blank">Тестер ↗</a>
@@ -357,6 +582,7 @@
       renderSummary();
       if (!$('#bGrid').querySelector('button:active, a:active')) renderGrid();
       if (bTab === 'open') renderTables();
+      updateInspLivePrice();
     }, 800);
   }
 
@@ -468,6 +694,7 @@
         const j = await api('POST', 'bots/refresh');
         bots = j.bots || [];
         syncWs(); fullRender();
+        if (inspBotId) loadInspector(inspBotId, false);
       } catch (e) {
         alert(e.message);
       } finally {
@@ -475,9 +702,19 @@
       }
     };
 
+    $('#bInspTabs').onclick = (e) => {
+      const b = e.target.closest('[data-insp]');
+      if (b) loadInspector(+b.dataset.insp, false);
+    };
+    $('#bInspReload').onclick = () => { if (inspBotId) loadInspector(inspBotId, false); };
+
     $('#bGrid').onclick = async (e) => {
       const btn = e.target.closest('[data-act]'); if (!btn) return;
       const act = btn.dataset.act, id = +btn.dataset.id;
+      if (act === 'chart') {
+        loadInspector(id, true);
+        return;
+      }
       const b = bots.find((x) => x.id === id);
       if (act === 'del' && !confirm(`Удалить тестового бота «${b ? b.name : id}»?`)) return;
       if (act === 'reset' && !confirm(`Сбросить баланс бота «${b ? b.name : id}» до $${b ? b.initial_capital : 500} и начать отсчёт заново с этого момента?`)) return;
@@ -486,11 +723,17 @@
         if (act === 'del') {
           await api('DELETE', 'bots/' + id);
           bots = bots.filter((x) => x.id !== id);
+          if (inspBotId === id) {
+            inspBotId = bots.length ? bots[0].id : 0;
+            inspData = null;
+          }
         } else {
           const updated = await api('POST', `bots/${id}/${act}`);
           bots = bots.map((x) => (x.id === id ? updated : x));
         }
         syncWs(); fullRender();
+        if (inspBotId && (act === 'del' || act === 'reset' || act === 'resume')) loadInspector(inspBotId, false);
+        else renderInspTabs();
       } catch (err) {
         alert(err.message);
       } finally {
@@ -525,12 +768,14 @@
         bots.push(created);
         $('#bAddDlg').classList.add('hidden');
         syncWs(); fullRender();
+        loadInspector(created.id, true);
       } catch (err) {
         msg.textContent = err.message; msg.style.color = 'var(--dn)';
       }
     };
 
     await loadBots(false);
+    if (bots.length && !inspBotId) loadInspector(bots[0].id, false);
     setInterval(() => loadBots(true).catch(() => {}), 30000);
   }
 

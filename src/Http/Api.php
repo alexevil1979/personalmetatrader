@@ -810,6 +810,10 @@ final class Api
             self::out(['bots' => PaperBots::seedTopFour($uid), 'serverTime' => time()]);
             return;
         }
+        if (preg_match('#^/api/bots/(\d+)/chart$#', $path, $m) && $method === 'GET') {
+            self::out(PaperBots::chartData($uid, (int) $m[1]));
+            return;
+        }
         if (preg_match('#^/api/bots/(\d+)/(pause|resume|reset)$#', $path, $m) && $method === 'POST') {
             $b = file_get_contents('php://input') ? self::body(2048) : [];
             self::out(PaperBots::action($uid, (int) $m[1], $m[2], $b));
