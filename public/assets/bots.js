@@ -9,7 +9,7 @@
   let livePrices = {}, ws = null, wsSubs = '', wsTimer = null, renderRaf = null;
   let scriptsList = [];
   let inspBotId = 0, inspData = null, cChart = null, cMain = null, cExtras = [], cPriceLines = [], cMarkersApi = null;
-  let emergState = null;
+  let emergState = null, guard = null;
 
   async function api(m, p, body) {
     const o = { method: m, credentials: 'same-origin', headers: { 'X-CSRF-Token': csrf } };
@@ -143,6 +143,28 @@
     $('#bCloseAllBtn').disabled = openLegs === 0;
     $('#bPauseAllBtn').disabled = running === 0;
     $('#bResumeAllBtn').disabled = paused === 0;
+
+    const gBtn = $('#bGuardBtn');
+    if (guard) {
+      if (guard.enabled) {
+        const parts = [];
+        if (guard.max_portfolio_dd_pct > 0) parts.push(`−${guard.max_portfolio_dd_pct}% портф.`);
+        if (guard.max_bot_dd_pct > 0) parts.push(`−${guard.max_bot_dd_pct}% бот`);
+        if (guard.max_daily_loss_usd > 0) parts.push(`−$${guard.max_daily_loss_usd}/24ч`);
+        gBtn.textContent = `🛡 Авто-стоп: ${parts.length ? parts.join(' / ') : 'вкл'}${guard.tgConfigured && guard.notify_tg ? ' · TG' : ''}`;
+        gBtn.className = 'btn-guard on';
+      } else {
+        gBtn.textContent = '🛡 Авто-защита: ВЫКЛ';
+        gBtn.className = 'btn-guard off';
+      }
+      const bnr = $('#bGuardBanner');
+      if (guard.last_trigger_msg) {
+        $('#bGuardBannerTxt').textContent = `🚨 Сработала авто-защита (${fmtDt(guard.last_triggered_at)}): ${guard.last_trigger_msg}`;
+        bnr.classList.remove('hidden');
+      } else {
+        bnr.classList.add('hidden');
+      }
+    }
   }
 
   function liveBotMetrics(b) {
@@ -717,6 +739,7 @@
     if (!quiet) $('#bLiveStat').textContent = 'Загрузка…';
     const j = await api('GET', 'bots');
     bots = j.bots || [];
+    if (j.guard) guard = j.guard;
     syncWs();
     if (!quiet) fullRender();
     else { renderCommandBar(); renderSummary(); renderGrid(); renderTables(); renderChart(); }
@@ -786,6 +809,33 @@
     confirmBtn.disabled = false;
     document.querySelectorAll('#bEmergChips button').forEach((c) => c.classList.remove('on'));
     $('#bEmergDlg').classList.remove('hidden');
+  }
+
+  function openGuardModal() {
+    const g = guard || {
+      enabled: true, max_portfolio_dd_pct: 15, max_bot_dd_pct: 25, max_daily_loss_usd: 0,
+      auto_action: 'kill_all', notify_tg: true, notify_trades: true, tgConfigured: false,
+    };
+    $('#bgEnabled').checked = !!g.enabled;
+    $('#bgPortDd').value = g.max_portfolio_dd_pct ?? 15;
+    $('#bgBotDd').value = g.max_bot_dd_pct ?? 25;
+    $('#bgDayLoss').value = g.max_daily_loss_usd ?? 0;
+    $('#bgAction').value = g.auto_action || 'kill_all';
+    $('#bgNotifyTg').checked = !!g.notify_tg;
+    $('#bgNotifyTrades').checked = !!g.notify_trades;
+    $('#bGuardTgStat').innerHTML = g.tgConfigured
+      ? '✅ Telegram-бот подключён (уведомления будут приходить мгновенно).'
+      : '⚠️ Telegram-токен не настроен — укажите его в <a href="/" target="_blank">настройках алертов на главной</a> (кнопка «Алерт» → Telegram).';
+    const lastEl = $('#bGuardLastTrig');
+    if (g.last_trigger_msg) {
+      lastEl.textContent = `Последнее срабатывание (${fmtDt(g.last_triggered_at)}): ${g.last_trigger_msg}`;
+      lastEl.classList.remove('hidden');
+    } else {
+      lastEl.classList.add('hidden');
+    }
+    $('#bGuardMsg').textContent = '';
+    $('#bGuardSave').disabled = false;
+    $('#bGuardDlg').classList.remove('hidden');
   }
 
   async function loadScriptsForModal() {
@@ -892,6 +942,7 @@
         } else {
           const res = await api('POST', 'bots/emergency', { action: emergState.mode, reason, prices: livePrices });
           bots = res.bots || [];
+          if (res.guard) guard = res.guard;
         }
         $('#bEmergDlg').classList.add('hidden');
         syncWs(); fullRender();
@@ -902,10 +953,46 @@
         btn.disabled = false;
       }
     };
+
+    $('#bGuardBtn').onclick = openGuardModal;
+    $('#bGuardClose').onclick = $('#bGuardCancel').onclick = () => $('#bGuardDlg').classList.add('hidden');
+    $('#bGuardBannerHide').onclick = async () => {
+      try {
+        const res = await api('POST', 'bots/guard', { clear_alert: true });
+        if (res.guard) guard = res.guard;
+        renderCommandBar();
+      } catch { /* ignore */ }
+    };
+    $('#bGuardForm').onsubmit = async (e) => {
+      e.preventDefault();
+      const btn = $('#bGuardSave'), msg = $('#bGuardMsg');
+      btn.disabled = true;
+      msg.textContent = 'Сохранение…'; msg.style.color = 'var(--mut)';
+      try {
+        const res = await api('POST', 'bots/guard', {
+          enabled: $('#bgEnabled').checked,
+          max_portfolio_dd_pct: parseFloat($('#bgPortDd').value) || 0,
+          max_bot_dd_pct: parseFloat($('#bgBotDd').value) || 0,
+          max_daily_loss_usd: parseFloat($('#bgDayLoss').value) || 0,
+          auto_action: $('#bgAction').value,
+          notify_tg: $('#bgNotifyTg').checked,
+          notify_trades: $('#bgNotifyTrades').checked,
+          clear_alert: true,
+        });
+        if (res.guard) guard = res.guard;
+        $('#bGuardDlg').classList.add('hidden');
+        renderCommandBar();
+      } catch (err) {
+        msg.textContent = err.message; msg.style.color = 'var(--dn)';
+        btn.disabled = false;
+      }
+    };
+
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         $('#bEmergDlg').classList.add('hidden');
         $('#bAddDlg').classList.add('hidden');
+        $('#bGuardDlg').classList.add('hidden');
       }
     });
 
@@ -915,6 +1002,7 @@
       try {
         const j = await api('POST', 'bots/refresh');
         bots = j.bots || [];
+        if (j.guard) guard = j.guard;
         syncWs(); fullRender();
         if (inspBotId) loadInspector(inspBotId, false);
       } catch (e) {

@@ -794,7 +794,7 @@ final class Api
     private static function bots(string $path, string $method, int $uid): void
     {
         if ($path === '/api/bots' && $method === 'GET') {
-            self::out(['bots' => PaperBots::list($uid), 'serverTime' => time()]);
+            self::out(['bots' => PaperBots::list($uid), 'guard' => PaperBots::getGuard($uid), 'serverTime' => time()]);
             return;
         }
         if ($path === '/api/bots' && $method === 'POST') {
@@ -803,7 +803,15 @@ final class Api
         }
         if ($path === '/api/bots/refresh' && $method === 'POST') {
             $b = file_get_contents('php://input') ? self::body(2048) : [];
-            self::out(['bots' => PaperBots::refreshUser($uid, isset($b['id']) ? (int) $b['id'] : null), 'serverTime' => time()]);
+            self::out([
+                'bots' => PaperBots::refreshUser($uid, isset($b['id']) ? (int) $b['id'] : null),
+                'guard' => PaperBots::getGuard($uid),
+                'serverTime' => time(),
+            ]);
+            return;
+        }
+        if ($path === '/api/bots/guard' && $method === 'POST') {
+            self::out(['guard' => PaperBots::saveGuard($uid, self::body(4096))]);
             return;
         }
         if ($path === '/api/bots/seed' && $method === 'POST') {

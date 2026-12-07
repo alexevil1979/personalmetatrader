@@ -464,3 +464,18 @@ CREATE TABLE IF NOT EXISTS paper_bots (
 ALTER TABLE paper_bots
   ADD COLUMN manual_events_json LONGTEXT NULL AFTER snapshot_json;
 
+CREATE TABLE IF NOT EXISTS paper_bot_guards (
+  user_id INT UNSIGNED PRIMARY KEY,
+  enabled TINYINT(1) NOT NULL DEFAULT 1,
+  max_portfolio_dd_pct DECIMAL(6,2) NOT NULL DEFAULT 15.00,
+  max_bot_dd_pct DECIMAL(6,2) NOT NULL DEFAULT 25.00,
+  max_daily_loss_usd DECIMAL(12,2) NOT NULL DEFAULT 0.00,
+  auto_action ENUM('alert_only','pause_all','kill_all') NOT NULL DEFAULT 'kill_all',
+  notify_tg TINYINT(1) NOT NULL DEFAULT 1,
+  notify_trades TINYINT(1) NOT NULL DEFAULT 1,
+  last_triggered_at BIGINT UNSIGNED NULL,
+  last_trigger_msg VARCHAR(500) NULL,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+

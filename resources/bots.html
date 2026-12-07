@@ -24,12 +24,18 @@
   <section id="bCmdBar" class="b-cmd-bar">
     <div id="bRiskRadar" class="b-risk-radar">Загрузка риск-радара…</div>
     <div class="b-cmd-acts">
+      <button id="bGuardBtn" type="button" class="btn-guard" title="Настроить круглосуточную авто-защиту по просадке и Telegram-уведомления">🛡 Авто-защита</button>
       <button id="bKillSwitch" type="button" class="btn-danger" title="Немедленно закрыть все открытые позиции и поставить всех ботов на паузу">🚨 ЭКСТРЕННЫЙ СТОП</button>
       <button id="bCloseAllBtn" type="button" class="btn-warn" title="Закрыть все текущие открытые позиции (боты продолжат искать новые сигналы)">✕ Закрыть все (<span id="bCloseAllCnt">0</span>)</button>
       <button id="bPauseAllBtn" type="button" title="Поставить всех работающих ботов на паузу без закрытия уже открытых сделок">❚❚ Пауза всех</button>
       <button id="bResumeAllBtn" type="button" title="Возобновить работу всех остановленных ботов">▶ Запустить всех</button>
     </div>
   </section>
+
+  <div id="bGuardBanner" class="b-guard-banner hidden">
+    <span id="bGuardBannerTxt"></span>
+    <button id="bGuardBannerHide" type="button">Скрыть</button>
+  </div>
 
   <section id="bSummary" class="b-kpi-bar"></section>
 
@@ -149,6 +155,53 @@
       <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
         <button type="button" id="bEmergCancel">Отмена</button>
         <button type="submit" id="bEmergConfirm" class="btn-danger">Подтвердить</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<div id="bGuardDlg" class="dlg hidden">
+  <div class="dlgbox" style="width:min(480px,95vw)">
+    <div class="dlghead"><b>🛡 24/7 Авто-защита депозита и Telegram</b><button id="bGuardClose" type="button">✕</button></div>
+    <form id="bGuardForm" class="b-form">
+      <label class="b-chk-lbl">
+        <input id="bgEnabled" type="checkbox">
+        <span>Включить круглосуточный авто-контроль на сервере (даже если браузер закрыт)</span>
+      </label>
+      <div class="b-form-row">
+        <label>Макс. просадка портфеля (%)
+          <input id="bgPortDd" type="number" step="0.5" min="0" max="95" placeholder="15 (0 = выкл)">
+        </label>
+        <label>Макс. просадка на 1 бота (%)
+          <input id="bgBotDd" type="number" step="0.5" min="0" max="95" placeholder="25 (0 = выкл)">
+        </label>
+      </div>
+      <div class="b-form-row">
+        <label>Макс. убыток за 24ч ($)
+          <input id="bgDayLoss" type="number" step="10" min="0" max="1000000" placeholder="0 = выкл">
+        </label>
+        <label>Действие при срабатывании
+          <select id="bgAction">
+            <option value="kill_all">Закрыть всё + остановить всех</option>
+            <option value="pause_all">Только поставить всех на паузу</option>
+            <option value="alert_only">Только алерт в Telegram</option>
+          </select>
+        </label>
+      </div>
+      <label class="b-chk-lbl">
+        <input id="bgNotifyTg" type="checkbox">
+        <span>Отправлять в Telegram экстренные стопы и алерты</span>
+      </label>
+      <label class="b-chk-lbl">
+        <input id="bgNotifyTrades" type="checkbox">
+        <span>Отправлять в Telegram каждый вход и выход сделок ботов</span>
+      </label>
+      <div id="bGuardTgStat" class="b-guard-tg"></div>
+      <div id="bGuardLastTrig" class="b-guard-last hidden"></div>
+      <div id="bGuardMsg" style="font-size:11px;min-height:16px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button type="button" id="bGuardCancel">Отмена</button>
+        <button type="submit" id="bGuardSave" class="btnpri">Сохранить защиту</button>
       </div>
     </form>
   </div>

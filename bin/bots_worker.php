@@ -17,6 +17,7 @@ while (true) {
     $t0 = microtime(true);
     try {
         PaperBots::refreshAllDue(BOTS_REFRESH_AGE_SEC);
+        PaperBots::checkAllGuards();
     } catch (Throwable $e) {
         error_log('[pmt-bots] loop error: ' . $e->getMessage());
     }

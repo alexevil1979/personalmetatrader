@@ -256,11 +256,20 @@ final class PaperBots
             }
         }
 
-        return [
+        $res = [
             'bots' => self::list($uid),
             'affected' => ['bots' => $cntBots, 'closedPositions' => $cntClosed],
+            'guard' => self::getGuard($uid),
             'serverTime' => time(),
         ];
+        if ($cntBots > 0 && empty($b['_from_guard']) && ($act === 'kill_all' || $act === 'close_all')) {
+            $g = $res['guard'];
+            if (!empty($g['notify_tg'])) {
+                $lbl = $act === 'kill_all' ? '🚨 ЭКСТРЕННЫЙ СТОП' : '✕ Закрытие всех позиций';
+                self::sendTg($uid, "{$lbl} (PMT)\nЗатронуто ботов: {$cntBots}, закрыто позиций: {$cntClosed}" . ($reason !== '' ? "\nПричина: {$reason}" : ''));
+            }
+        }
+        return $res;
     }
 
     public static function delete(int $uid, int $id): void
@@ -486,10 +495,14 @@ final class PaperBots
         $endTs = ($row['status'] === 'paused' && !empty($row['paused_at'])) ? (int) $row['paused_at'] : time();
 
         try {
+            $prevSnap = !empty($row['snapshot_json']) ? json_decode((string) $row['snapshot_json'], true) : null;
             $run = self::runPine($row, $endTs);
             $snap = self::buildSnapshot($run['res'], $run['candles'], $run['startedAt'], $endTs, $run['cap']);
             $pdo->prepare('UPDATE paper_bots SET snapshot_json=?, last_run_at=?, last_error=NULL WHERE id=?')
                 ->execute([json_encode($snap, JSON_UNESCAPED_UNICODE), time(), $id]);
+            if (is_array($prevSnap)) {
+                self::notifyTradeChanges($uid, $row, $prevSnap, $snap);
+            }
         } catch (\Throwable $e) {
             $msg = mb_substr($e->getMessage(), 0, 480);
             $pdo->prepare('UPDATE paper_bots SET last_run_at=?, last_error=? WHERE id=?')
@@ -1213,6 +1226,292 @@ final class PaperBots
             }
         }
         return $mktPx > 0.0 ? $mktPx : (float) ($clientPx ?? 0.0);
+    }
+
+    /** Return risk guard configuration & Telegram readiness for a user. */
+    public static function getGuard(int $uid): array
+    {
+        $st = Db::pdo()->prepare('SELECT * FROM paper_bot_guards WHERE user_id=?');
+        $st->execute([$uid]);
+        $r = $st->fetch();
+        return [
+            'enabled' => $r ? (bool) $r['enabled'] : true,
+            'max_portfolio_dd_pct' => $r ? (float) $r['max_portfolio_dd_pct'] : 15.0,
+            'max_bot_dd_pct' => $r ? (float) $r['max_bot_dd_pct'] : 25.0,
+            'max_daily_loss_usd' => $r ? (float) $r['max_daily_loss_usd'] : 0.0,
+            'auto_action' => $r ? (string) $r['auto_action'] : 'kill_all',
+            'notify_tg' => $r ? (bool) $r['notify_tg'] : true,
+            'notify_trades' => $r ? (bool) $r['notify_trades'] : true,
+            'last_triggered_at' => ($r && $r['last_triggered_at'] !== null) ? (int) $r['last_triggered_at'] : null,
+            'last_trigger_msg' => $r ? ($r['last_trigger_msg'] ?? null) : null,
+            'tgConfigured' => self::tgConfig($uid) !== null,
+        ];
+    }
+
+    /** Save user's 24/7 drawdown auto-guard & Telegram notification settings. */
+    public static function saveGuard(int $uid, array $b): array
+    {
+        $cur = self::getGuard($uid);
+        $enabled = array_key_exists('enabled', $b) ? (bool) $b['enabled'] : $cur['enabled'];
+        $portDd = array_key_exists('max_portfolio_dd_pct', $b) && is_numeric($b['max_portfolio_dd_pct'])
+            ? max(0.0, min(95.0, (float) $b['max_portfolio_dd_pct']))
+            : $cur['max_portfolio_dd_pct'];
+        $botDd = array_key_exists('max_bot_dd_pct', $b) && is_numeric($b['max_bot_dd_pct'])
+            ? max(0.0, min(95.0, (float) $b['max_bot_dd_pct']))
+            : $cur['max_bot_dd_pct'];
+        $dayLoss = array_key_exists('max_daily_loss_usd', $b) && is_numeric($b['max_daily_loss_usd'])
+            ? max(0.0, min(1000000.0, (float) $b['max_daily_loss_usd']))
+            : $cur['max_daily_loss_usd'];
+        $act = (string) ($b['auto_action'] ?? $cur['auto_action']);
+        if (!in_array($act, ['alert_only', 'pause_all', 'kill_all'], true)) {
+            $act = 'kill_all';
+        }
+        $notifyTg = array_key_exists('notify_tg', $b) ? (bool) $b['notify_tg'] : $cur['notify_tg'];
+        $notifyTrades = array_key_exists('notify_trades', $b) ? (bool) $b['notify_trades'] : $cur['notify_trades'];
+        $clearAlert = !empty($b['clear_alert']);
+
+        $pdo = Db::pdo();
+        $sql = 'INSERT INTO paper_bot_guards (user_id, enabled, max_portfolio_dd_pct, max_bot_dd_pct, max_daily_loss_usd, auto_action, notify_tg, notify_trades)
+                VALUES (?,?,?,?,?,?,?,?)
+                ON DUPLICATE KEY UPDATE
+                  enabled=VALUES(enabled),
+                  max_portfolio_dd_pct=VALUES(max_portfolio_dd_pct),
+                  max_bot_dd_pct=VALUES(max_bot_dd_pct),
+                  max_daily_loss_usd=VALUES(max_daily_loss_usd),
+                  auto_action=VALUES(auto_action),
+                  notify_tg=VALUES(notify_tg),
+                  notify_trades=VALUES(notify_trades)';
+        if ($clearAlert) {
+            $sql .= ', last_triggered_at=NULL, last_trigger_msg=NULL';
+        }
+        $pdo->prepare($sql)->execute([
+            $uid,
+            $enabled ? 1 : 0,
+            round($portDd, 2),
+            round($botDd, 2),
+            round($dayLoss, 2),
+            $act,
+            $notifyTg ? 1 : 0,
+            $notifyTrades ? 1 : 0,
+        ]);
+        return self::getGuard($uid);
+    }
+
+    /** Check drawdown / daily-loss guards across all users (called by 24/7 worker). */
+    public static function checkAllGuards(): void
+    {
+        $uids = Db::pdo()->query('SELECT DISTINCT user_id FROM paper_bots')->fetchAll(\PDO::FETCH_COLUMN);
+        foreach ($uids as $uid) {
+            try {
+                self::checkUserGuard((int) $uid);
+            } catch (\Throwable $e) {
+                error_log("[pmt-bots] guard uid=$uid error: " . $e->getMessage());
+            }
+        }
+    }
+
+    public static function checkUserGuard(int $uid): void
+    {
+        $g = self::getGuard($uid);
+        if (!$g['enabled']) {
+            return;
+        }
+        $bots = self::list($uid);
+        if (!$bots) {
+            return;
+        }
+
+        $changed = false;
+        // 1. Per-bot drawdown limit
+        if ($g['max_bot_dd_pct'] > 0.0) {
+            foreach ($bots as $b) {
+                if ($b['status'] !== 'running' && empty($b['snapshot']['openTrades'])) {
+                    continue;
+                }
+                $m = $b['snapshot']['metrics'] ?? [];
+                $cap = (float) ($m['initialCapital'] ?? $b['initial_capital']);
+                $eq = (float) ($m['finalEquity'] ?? $cap);
+                $botDd = ($cap > 0.0 && $eq < $cap) ? (($cap - $eq) / $cap * 100.0) : 0.0;
+                if ($botDd >= $g['max_bot_dd_pct']) {
+                    if ($g['auto_action'] === 'alert_only' && $g['last_triggered_at'] !== null && (time() - $g['last_triggered_at']) < 600) {
+                        continue;
+                    }
+                    $msg = "Авто-стоп «{$b['name']}»: просадка -" . number_format($botDd, 2, '.', '') . "% ≥ лимита {$g['max_bot_dd_pct']}%";
+                    if ($g['auto_action'] === 'kill_all') {
+                        self::action($uid, (int) $b['id'], 'stop', ['reason' => $msg]);
+                        $changed = true;
+                    } elseif ($g['auto_action'] === 'pause_all' && $b['status'] === 'running') {
+                        self::action($uid, (int) $b['id'], 'pause', ['reason' => $msg]);
+                        $changed = true;
+                    }
+                    self::recordGuardTrigger($uid, $g, $msg);
+                    if ($g['notify_tg']) {
+                        self::sendTg($uid, "🛑 АВТО-ЗАЩИТА БОТА (PMT)\n{$msg}");
+                    }
+                    $g = self::getGuard($uid);
+                }
+            }
+        }
+
+        if ($changed) {
+            $bots = self::list($uid);
+        }
+
+        // 2. Portfolio drawdown & 24h loss limit
+        $totCap = 0.0;
+        $totEq = 0.0;
+        $runningCnt = 0;
+        $openCnt = 0;
+        $dailyPnl = 0.0;
+        $dayCut = time() - 86400;
+
+        foreach ($bots as $b) {
+            $snap = $b['snapshot'] ?? [];
+            $m = $snap['metrics'] ?? [];
+            $cap = (float) ($m['initialCapital'] ?? $b['initial_capital']);
+            $eq = (float) ($m['finalEquity'] ?? $cap);
+            $totCap += $cap;
+            $totEq += $eq;
+            if ($b['status'] === 'running') {
+                $runningCnt++;
+            }
+            $openCnt += count($snap['openTrades'] ?? []);
+            $dailyPnl += (float) ($m['openProfit'] ?? 0.0);
+            foreach ($snap['trades'] ?? [] as $tr) {
+                if ((int) ($tr['exitTime'] ?? 0) >= $dayCut) {
+                    $dailyPnl += (float) ($tr['net'] ?? 0.0);
+                }
+            }
+        }
+
+        if ($runningCnt === 0 && $openCnt === 0) {
+            return;
+        }
+
+        $portDd = ($totCap > 0.0 && $totEq < $totCap) ? (($totCap - $totEq) / $totCap * 100.0) : 0.0;
+        $dailyLoss = $dailyPnl < 0.0 ? -$dailyPnl : 0.0;
+
+        $ddHit = $g['max_portfolio_dd_pct'] > 0.0 && $portDd >= $g['max_portfolio_dd_pct'];
+        $dayHit = $g['max_daily_loss_usd'] > 0.0 && $dailyLoss >= $g['max_daily_loss_usd'];
+        if (!$ddHit && !$dayHit) {
+            return;
+        }
+        if ($g['auto_action'] === 'alert_only' && $g['last_triggered_at'] !== null && (time() - $g['last_triggered_at']) < 600) {
+            return;
+        }
+
+        $reasons = [];
+        if ($ddHit) {
+            $reasons[] = "просадка портфеля -" . number_format($portDd, 2, '.', '') . "% (лимит {$g['max_portfolio_dd_pct']}%)";
+        }
+        if ($dayHit) {
+            $reasons[] = "убыток за 24ч -$" . number_format($dailyLoss, 2, '.', '') . " (лимит \${$g['max_daily_loss_usd']})";
+        }
+        $msg = 'Авто-защита портфеля: ' . implode(', ', $reasons);
+
+        if ($g['auto_action'] === 'kill_all' || $g['auto_action'] === 'pause_all') {
+            self::emergency($uid, [
+                'action' => $g['auto_action'],
+                'reason' => $msg,
+                '_from_guard' => true,
+            ]);
+        }
+        self::recordGuardTrigger($uid, $g, $msg);
+        if ($g['notify_tg']) {
+            self::sendTg($uid, "🚨 АВТО-ЗАЩИТА ПОРТФЕЛЯ (PMT)\n{$msg}\nДействие: " . ($g['auto_action'] === 'kill_all' ? 'Закрыты все позиции и боты остановлены' : ($g['auto_action'] === 'pause_all' ? 'Боты поставлены на паузу' : 'Только оповещение')));
+        }
+    }
+
+    private static function recordGuardTrigger(int $uid, array $g, string $msg): void
+    {
+        $now = time();
+        $msg = mb_substr($msg, 0, 480);
+        Db::pdo()->prepare(
+            'INSERT INTO paper_bot_guards (user_id, enabled, max_portfolio_dd_pct, max_bot_dd_pct, max_daily_loss_usd, auto_action, notify_tg, notify_trades, last_triggered_at, last_trigger_msg)
+             VALUES (?,?,?,?,?,?,?,?,?,?)
+             ON DUPLICATE KEY UPDATE last_triggered_at=VALUES(last_triggered_at), last_trigger_msg=VALUES(last_trigger_msg)'
+        )->execute([
+            $uid,
+            $g['enabled'] ? 1 : 0,
+            $g['max_portfolio_dd_pct'],
+            $g['max_bot_dd_pct'],
+            $g['max_daily_loss_usd'],
+            $g['auto_action'],
+            $g['notify_tg'] ? 1 : 0,
+            $g['notify_trades'] ? 1 : 0,
+            $now,
+            $msg,
+        ]);
+    }
+
+    private static function notifyTradeChanges(int $uid, array $row, array $prevSnap, array $newSnap): void
+    {
+        $g = self::getGuard($uid);
+        if (!$g['notify_tg'] || !$g['notify_trades']) {
+            return;
+        }
+        $name = (string) $row['name'];
+        $sym = (string) $row['symbol'];
+
+        $prevClosed = $prevSnap['trades'] ?? [];
+        $newClosed = $newSnap['trades'] ?? [];
+        if (count($newClosed) > count($prevClosed)) {
+            $added = array_slice($newClosed, count($prevClosed));
+            foreach ($added as $t) {
+                $net = (float) ($t['net'] ?? 0.0);
+                $icon = $net >= 0 ? '✅' : '🔻';
+                $dirLbl = ((int) ($t['dir'] ?? 1)) > 0 ? 'LONG' : 'SHORT';
+                $sign = $net >= 0 ? '+' : '-';
+                $txt = "{$icon} Закрыта сделка · {$name}\n{$sym} {$dirLbl} (" . self::ruEntryLabel((string) ($t['id'] ?? ''), (int) ($t['dir'] ?? 1)) . ")\nВыход: " . ($t['exitPrice'] ?? '') . " (" . ($t['exitComment'] ?? 'Закрытие') . ")\nP&L: {$sign}$" . number_format(abs($net), 2, '.', '');
+                self::sendTg($uid, $txt);
+            }
+        }
+
+        $prevKeys = [];
+        foreach ($prevSnap['openTrades'] ?? [] as $o) {
+            $prevKeys[((string) ($o['id'] ?? '')) . '@' . ((int) ($o['time'] ?? 0))] = true;
+        }
+        foreach ($newSnap['openTrades'] ?? [] as $o) {
+            $k = ((string) ($o['id'] ?? '')) . '@' . ((int) ($o['time'] ?? 0));
+            if (!isset($prevKeys[$k])) {
+                $dirLbl = ((int) ($o['dir'] ?? 1)) > 0 ? 'LONG' : 'SHORT';
+                $tag = self::ruEntryLabel((string) ($o['id'] ?? ''), (int) ($o['dir'] ?? 1));
+                $txt = "📈 Новая позиция · {$name}\n{$sym} {$dirLbl} ({$tag})\nЦена входа: " . ($o['price'] ?? '') . " · Объём: " . number_format((float) ($o['qty'] ?? 0), 4, '.', '');
+                self::sendTg($uid, $txt);
+            }
+        }
+    }
+
+    /** @return array{token:string,chat:string,proxy:string}|null */
+    private static function tgConfig(int $uid): ?array
+    {
+        $st = Db::pdo()->prepare('SELECT telegram_token, telegram_chat, tg_proxy FROM user_notify WHERE user_id=?');
+        $st->execute([$uid]);
+        $s = $st->fetch() ?: [];
+        $dbTok = Crypto::decrypt($s['telegram_token'] ?? null);
+        $tok = $dbTok !== '' ? $dbTok : (string) Env::get('TELEGRAM_BOT_TOKEN', '');
+        $chat = !empty($s['telegram_chat']) ? (string) $s['telegram_chat'] : (string) Env::get('TELEGRAM_CHAT_ID', '');
+        if ($tok === '' || $chat === '') {
+            return null;
+        }
+        $dbProxy = Crypto::decrypt($s['tg_proxy'] ?? null);
+        $proxy = $dbProxy !== '' ? $dbProxy : (string) Env::get('TELEGRAM_PROXY', '');
+        return ['token' => $tok, 'chat' => $chat, 'proxy' => $proxy];
+    }
+
+    private static function sendTg(int $uid, string $text): bool
+    {
+        try {
+            $cfg = self::tgConfig($uid);
+            if ($cfg === null) {
+                return false;
+            }
+            $r = Tg::call($cfg['token'], 'sendMessage', ['chat_id' => $cfg['chat'], 'text' => $text], $cfg['proxy'], 6);
+            return (bool) ($r['ok'] ?? false);
+        } catch (\Throwable $e) {
+            error_log('[pmt-bots] tg notify error: ' . $e->getMessage());
+            return false;
+        }
     }
 
     private static function rawRow(int $uid, int $id): array
