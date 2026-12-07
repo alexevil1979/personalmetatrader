@@ -15,6 +15,7 @@ use PMT\Core\Env;
 use PMT\Core\ExchangeCreds;
 use PMT\Core\Log;
 use PMT\Core\Paper;
+use PMT\Core\PaperBots;
 use PMT\Core\Tg;
 use PMT\Mql\Scripts;
 use PMT\Mql\Tester;
@@ -293,6 +294,10 @@ final class Api
         }
         if (str_starts_with($path, '/api/paper')) {
             self::paper($path, $method, $uid);
+            return;
+        }
+        if (str_starts_with($path, '/api/bots')) {
+            self::bots($path, $method, $uid);
             return;
         }
         if (str_starts_with($path, '/api/exchange/bybit')) {
@@ -781,6 +786,38 @@ final class Api
                 return;
             }
             self::out(ExchangeCreds::portfolio($uid));
+            return;
+        }
+        self::out(['error' => 'not found'], 404);
+    }
+
+    private static function bots(string $path, string $method, int $uid): void
+    {
+        if ($path === '/api/bots' && $method === 'GET') {
+            self::out(['bots' => PaperBots::list($uid), 'serverTime' => time()]);
+            return;
+        }
+        if ($path === '/api/bots' && $method === 'POST') {
+            self::out(PaperBots::create($uid, self::body(16384)));
+            return;
+        }
+        if ($path === '/api/bots/refresh' && $method === 'POST') {
+            $b = file_get_contents('php://input') ? self::body(2048) : [];
+            self::out(['bots' => PaperBots::refreshUser($uid, isset($b['id']) ? (int) $b['id'] : null), 'serverTime' => time()]);
+            return;
+        }
+        if ($path === '/api/bots/seed' && $method === 'POST') {
+            self::out(['bots' => PaperBots::seedTopFour($uid), 'serverTime' => time()]);
+            return;
+        }
+        if (preg_match('#^/api/bots/(\d+)/(pause|resume|reset)$#', $path, $m) && $method === 'POST') {
+            $b = file_get_contents('php://input') ? self::body(2048) : [];
+            self::out(PaperBots::action($uid, (int) $m[1], $m[2], $b));
+            return;
+        }
+        if (preg_match('#^/api/bots/(\d+)$#', $path, $m) && $method === 'DELETE') {
+            PaperBots::delete($uid, (int) $m[1]);
+            self::out(['ok' => true]);
             return;
         }
         self::out(['error' => 'not found'], 404);

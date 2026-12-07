@@ -435,3 +435,27 @@ ALTER TABLE price_levels
   DROP INDEX uq_levels,
   RENAME INDEX uq_levels_tf TO uq_levels;
 
+-- Continuous 24/7 paper-trading bots (forward-testing strategies from a configurable start time & capital)
+CREATE TABLE IF NOT EXISTS paper_bots (
+  id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NOT NULL,
+  name VARCHAR(120) NOT NULL,
+  script_id INT UNSIGNED NOT NULL,
+  category VARCHAR(16) NOT NULL DEFAULT 'linear',
+  symbol VARCHAR(32) NOT NULL,
+  tf VARCHAR(8) NOT NULL DEFAULT '60',
+  inputs_json JSON NOT NULL,
+  initial_capital DECIMAL(18,2) NOT NULL DEFAULT 500.00,
+  commission_value DECIMAL(8,5) NOT NULL DEFAULT 0.055,
+  status ENUM('running','paused') NOT NULL DEFAULT 'running',
+  started_at BIGINT UNSIGNED NOT NULL,
+  paused_at BIGINT UNSIGNED NULL,
+  last_run_at BIGINT UNSIGNED NULL,
+  last_error VARCHAR(500) NULL,
+  snapshot_json LONGTEXT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  KEY ix_pb_user (user_id, status),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB;
+

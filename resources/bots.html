@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Тестовые боты 24/7 — PersonalMetaTrader</title>
+<link rel="stylesheet" href="/assets/terminal.css">
+<script src="/assets/theme_init.js"></script>
+</head>
+<body class="bots-page">
+<header class="tp-head">
+  <a href="/" class="tp-back">← Графики</a>
+  <a href="/tester" class="tp-back">Тестер</a>
+  <span class="brand">PMT · Тестовые боты (24/7 Paper)</span>
+  <span id="bLiveStat" class="b-pill">Загрузка…</span>
+  <span class="grow"></span>
+  <button id="bRefresh" type="button" title="Принудительно пересчитать всех работающих ботов по последним свечам Bybit">↻ Обновить</button>
+  <button id="bAddBtn" type="button" class="btnpri">+ Добавить бота</button>
+  <select id="bTheme" title="Тема"><option value="dark">Тёмная</option><option value="light">Светлая</option></select>
+  <span id="bUser" style="color:var(--mut);font-size:12px"></span>
+</header>
+
+<main class="b-main">
+  <section id="bSummary" class="b-kpi-bar"></section>
+
+  <section class="b-chart-card">
+    <div class="b-sec-head">
+      <b>Кривая капитала (Paper 24/7)</b>
+      <div class="btngroup" id="bChartMode">
+        <button type="button" data-cm="bots" class="on">По ботам ($)</button>
+        <button type="button" data-cm="portfolio">Общий портфель ($)</button>
+      </div>
+      <span class="grow"></span>
+      <span id="bWsStat" class="b-ws-stat">Bybit WS: …</span>
+    </div>
+    <div id="bChart"></div>
+  </section>
+
+  <section id="bGrid" class="b-grid"></section>
+
+  <section class="b-hist-card">
+    <div class="b-sec-head">
+      <div class="tabs" style="margin:0;border:none">
+        <button type="button" data-btab="open" class="on">Открытые позиции (<span id="bOpenCnt">0</span>)</button>
+        <button type="button" data-btab="trades">История сделок (<span id="bTrdCnt">0</span>)</button>
+      </div>
+      <span class="grow"></span>
+      <label class="b-flt">Бот: <select id="bFilterBot"><option value="">Все боты</option></select></label>
+    </div>
+    <div id="bTabOpen" class="b-tbl-wrap"></div>
+    <div id="bTabTrades" class="b-tbl-wrap hidden"></div>
+  </section>
+</main>
+
+<div id="bAddDlg" class="dlg hidden">
+  <div class="dlgbox" style="width:min(460px,95vw)">
+    <div class="dlghead"><b>Запустить нового тестового бота (24/7)</b><button id="bAddClose" type="button">✕</button></div>
+    <form id="bAddForm" class="b-form">
+      <label>Стратегия (Pine Script)
+        <select id="bFormScript" required></select>
+      </label>
+      <label id="bFormPresetWrap" class="hidden">Пресет настроек
+        <select id="bFormPreset"></select>
+      </label>
+      <div class="b-form-row">
+        <label>Символ (Bybit Linear)
+          <input id="bFormSym" list="bSymList" value="ETHUSDT" required>
+          <datalist id="bSymList">
+            <option value="BTCUSDT">
+            <option value="ETHUSDT">
+            <option value="SOLUSDT">
+            <option value="BNBUSDT">
+            <option value="DOGEUSDT">
+            <option value="XRPUSDT">
+            <option value="ADAUSDT">
+          </datalist>
+        </label>
+        <label>Таймфрейм
+          <select id="bFormTf">
+            <option value="15">M15</option>
+            <option value="60" selected>H1</option>
+            <option value="240">H4</option>
+          </select>
+        </label>
+      </div>
+      <div class="b-form-row">
+        <label>Стартовый депозит ($)
+          <input id="bFormCap" type="number" step="10" min="10" value="500" required>
+        </label>
+        <label>Комиссия (%)
+          <input id="bFormComm" type="number" step="0.005" min="0" max="5" value="0.055" required>
+        </label>
+      </div>
+      <label>Название карточки (необязательно)
+        <input id="bFormName" placeholder="Авто по стратегии и паре">
+      </label>
+      <div id="bFormMsg" style="font-size:11px;min-height:16px"></div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+        <button type="button" id="bAddCancel">Отмена</button>
+        <button type="submit" class="btnpri">Запустить со старта сейчас</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="/assets/vendor/lightweight-charts.js"></script>
+<script src="/assets/bots.js"></script>
+</body>
+</html>
