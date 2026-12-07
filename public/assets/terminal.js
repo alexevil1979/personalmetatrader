@@ -727,6 +727,7 @@
     { re: /Bot 4|Jesse|VWMA/i, summary: 'Пересечение цены/EMA50 с объёмно-взвешенной VWMA 50 по тренду D1 EMA50 + EMA200, SL 3.5×ATR, пирамидинг 2× + пауза 7д (особенно стабилен на H4).', tune: 'vwmaLen, slAtr, riskPct' },
     { re: /Bot 5|NFI Lite/i, summary: 'Контртрендовые откаты к EMA20 с перепроданностью/перекупленностью RSI в направлении D1 EMA50 + EMA200, SL 3.5×ATR и пирамидинг 2×.', tune: 'rsiLo (выше 42–45 = больше сделок), midLen, slAtr' },
     { re: /Bot 6|Passivbot/i, summary: 'Лимитная DCA-сетка до 5 страховочных ордеров с шагом 1.5×ATR и множителем объёма 1.35×, общий TP 1.5% от средней цены корзины и жёсткий SL 12% (по тренду D1 EMA50 или во флэте ADX < 25).', tune: 'gridAtr, tpPct, hardSlPct, maxDca, adxMax' },
+    { re: /Bot 7|Noise Band/i, summary: 'Стратегия из видео Algovibes (Zarattini–Aziz–Barbon 2024): пробой 14-дневного коридора шума Noise Band + Kaufman ER(20) > 0.40 + растущая EMA16 + пробой 8 свечей. В PRO-крипто режиме (H1) дополнена D1 EMA50 + EMA200, SL 3.5×ATR и пирамидингом 2×.', tune: 'erMin, nbDays, nbMult, slAtr, nySession' },
     { re: /Nadaraya-Watson.*v2/i, summary: 'Каузальный (без перерисовки) пробой границ конверта Nadaraya-Watson по D1 EMA50 + EMA200, SL 3.5×ATR, пирамидинг 2× и анти-мартингейл после прибыльной сделки.', tune: 'hBw, mult, slAtr, pyr1R / pyr2R' },
     { re: /Nadaraya-Watson/i, summary: 'Базовая стратегия пробоя или отскока от каузальных границ NWE с фильтром тренда и ATR-стопом.', tune: 'hBw, mult, slAtr' },
     { re: /MA Cross \+ Retest/i, summary: 'Пробой / ретест WMA/EMA с подтверждением закрытием N свечей, фильтром D1 EMA50 + EMA200, SL по ATR, пирамидингом 2× и паузой после крупного профита.', tune: 'len, confirmBars, entryMode, slAtr, cdWinHrs' },
@@ -746,6 +747,8 @@
     if (/UT Trailing/i.test(t)) return 'Динамический ATR-стоп UT Bot — пересечение ценой даёт сигнал';
     if (/Supertrend/i.test(t)) return 'Подтверждающий тренд-фильтр Supertrend (синий = Long, оранжевый = Short)';
     if (/Donchian Upper|Donchian Lower/i.test(t)) return 'Верхняя / нижняя граница канала Donchian (пробой = трендовый вход)';
+    if (/Noise Band Upper|Noise Band Lower/i.test(t)) return 'Граница 14-дневного коридора шума Zarattini (пробой = истинный импульс дня)';
+    if (/EMA\s*16\b/i.test(t)) return 'Быстрая трендовая EMA(16) направления импульса';
     if (/NWE Upper|NWE Lower|NWE Средн/i.test(t)) return 'Границы / средняя каузального конверта Nadaraya-Watson';
     if (/VWMA/i.test(t)) return 'Объёмно-взвешенная скользящая средняя (основная линия сигнала)';
     if (/EMA подтверждения/i.test(t)) return 'Вспомогательная EMA для фильтрации ложных пересечений';
@@ -837,6 +840,7 @@
     if (/^MomExit$/i.test(c)) return 'Выход по импульсу';
     if (/^UT Exit$/i.test(c)) return 'Выход по UT Bot';
     if (/^DC20 Exit$/i.test(c)) return 'Выход по Donchian 20';
+    if (/^NY Close$/i.test(c)) return 'Конец NY';
     if (/^Exit [LS]$/i.test(c)) return 'Смена тренда';
     if (/^Стрелка /i.test(c)) return 'Выход по стрелке';
     if (/^reverse by /i.test(c)) return 'Переворот';
@@ -910,6 +914,8 @@
       main = `Контртрендовый вход во флэте (${dirTxt}): ADX < 20, отскок от экстремума Bollinger Bands в сторону глобального тренда D1 EMA50.`;
     } else if (/^DC\b/i.test(cmt)) {
       main = `Базовый вход (${dirTxt}): пробой 55-барного канала Donchian в сторону тренда D1 EMA50 / EMA200.`;
+    } else if (/NB\+ER/i.test(cmt)) {
+      main = `Базовый вход Algovibes Noise Band + ER (${dirTxt}): пробой 8-барного экстремума и 14-дневного коридора шума Zarattini при высоком Efficiency Ratio (ER > порога) и растущей EMA16.`;
     } else if (/VWMA/i.test(cmt)) {
       main = `Базовый вход (${dirTxt}): пересечение цены / EMA с объёмно-взвешенной VWMA в сторону макро-тренда EMA200 / D1 EMA50.`;
     } else if (/NFI/i.test(cmt)) {
@@ -956,6 +962,7 @@
     if (/^MomExit$/i.test(ec)) return 'Закрытие по классическому правилу Squeeze Momentum: замедление/разворот импульса LinReg.';
     if (/^UT Exit$/i.test(ec)) return 'Закрытие по обратному пересечению линии UT Bot Trailing Stop.';
     if (/^DC20 Exit$/i.test(ec)) return 'Закрытие по пробою обратного 20-барного канала Черепах (Donchian Exit).';
+    if (/^NY Close$/i.test(ec)) return 'Обязательное закрытие позиции в конце торговой сессии NY (20:50–20:55 UTC) по правилу Algovibes без переноса на ночь.';
     if (/^Фикс тренда/i.test(ec)) return 'Крупный трендовый профит зафиксирован, включена защитная пауза против боковика.';
     if (/^reverse by /i.test(ec) || /▲|▼|SQZ|UT\+ST|DC\b|Range|VWMA|NFI|BO\b|Brk\b|Ret\b/i.test(ec)) {
       return `Появился встречный подтверждённый сигнал стратегии («${ec}») — позиция закрыта перед открытием сделки в обратную сторону.`;

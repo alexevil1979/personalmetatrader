@@ -32,6 +32,7 @@ function ruExitLabel(comment, net) {
   else if (/^MomExit$/i.test(c)) tag = 'Выход';
   else if (/^UT Exit$/i.test(c)) tag = 'Выход UT';
   else if (/^DC20 Exit$/i.test(c)) tag = 'Выход DC';
+  else if (/^NY Close$/i.test(c)) tag = 'Конец NY';
   else if (/^Exit [LS]$/i.test(c)) tag = 'Смена тренда';
   else if (/^Стрелка /i.test(c)) tag = c;
   else if (/^reverse by /i.test(c)) tag = 'Переворот';
