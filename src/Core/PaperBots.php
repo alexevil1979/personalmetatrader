@@ -577,7 +577,7 @@ final class PaperBots
             'tickSize' => (float) ($run['si']['tick_size'] ?? 0.01),
             'candles' => $outCandles,
             'plots' => $plots,
-            'markers' => self::buildChartMarkers($res['strategy'] ?? [], $minTime, (int) $row['started_at']),
+            'markers' => self::buildChartMarkers($res['strategy'] ?? [], $minTime, (int) $row['started_at'], $scale),
             'analysis' => self::buildLiveAnalysis($row, $run['srow'], $run['inputs'], $res, $candles, $scale),
         ];
     }
@@ -681,7 +681,7 @@ final class PaperBots
         ];
     }
 
-    private static function buildChartMarkers(array $strat, int $minTime, int $startedAt): array
+    private static function buildChartMarkers(array $strat, int $minTime, int $startedAt, int $scale = 2): array
     {
         $markers = [];
         $cut = max($minTime, $startedAt);
@@ -713,13 +713,17 @@ final class PaperBots
         foreach ($strat['openTrades'] ?? [] as $o) {
             $et = (int) ($o['time'] ?? 0);
             $dir = (int) ($o['dir'] ?? 1);
+            $id = (string) ($o['id'] ?? '');
+            $ep = round((float) ($o['price'] ?? 0), $scale);
+            $isPyr = preg_match('/^Pyr/i', $id) === 1;
             if ($et >= $minTime) {
                 $markers[] = [
                     'time' => $et,
                     'position' => $dir > 0 ? 'belowBar' : 'aboveBar',
-                    'color' => '#2962ff',
+                    'color' => $dir > 0 ? '#26a69a' : '#ef5350',
                     'shape' => $dir > 0 ? 'arrowUp' : 'arrowDown',
-                    'text' => self::ruEntryLabel((string) ($o['id'] ?? ''), $dir),
+                    'size' => 2,
+                    'text' => ($isPyr ? 'ДОЛИВКА @ ' : ($dir > 0 ? 'ВХОД LONG @ ' : 'ВХОД SHORT @ ')) . $ep,
                 ];
             }
         }
@@ -734,6 +738,34 @@ final class PaperBots
         if (preg_match('/^Pyr(\d+)[LS]?$/i', $id, $m)) return 'Доливка ' . $m[1];
         if (preg_match('/^Pyr[LS]?$/i', $id)) return 'Доливка';
         return $id !== '' ? $id : ($dir > 0 ? 'Лонг' : 'Шорт');
+    }
+
+    private static function ruEntryReason(string $comment, string $id, int $dir): string
+    {
+        $c = trim($comment);
+        $d = $dir > 0 ? 'вверх (LONG)' : 'вниз (SHORT)';
+        if (preg_match('/^Pyr(\d+)/i', $id, $m)) {
+            return "Доливка {$m[1]} по тренду";
+        }
+        if (preg_match('/^Pyr/i', $id)) {
+            return 'Доливка по тренду';
+        }
+        if (preg_match('/^Brk/i', $c)) {
+            return "Пробой сигнальной линии {$d}";
+        }
+        if (preg_match('/^Ret/i', $c)) {
+            return "Ретест сигнальной линии {$d}";
+        }
+        if (preg_match('/NWE/i', $c)) {
+            return "Пробой конверта NWE {$d}";
+        }
+        if (preg_match('/NB|Noise/i', $c)) {
+            return "Пробой канала 8б + Noise Band + ER {$d}";
+        }
+        if (preg_match('/VWMA/i', $c)) {
+            return "Пересечение VWMA + EMA50 {$d}";
+        }
+        return $c !== '' ? $c : "Сигнал стратегии {$d}";
     }
 
     private static function calcAtr14(array $candles): float
@@ -892,42 +924,54 @@ final class PaperBots
             $totQty = 0.0;
             $wSum = 0.0;
             $upnl = 0.0;
+            $commIn = 0.0;
             $legs = [];
             foreach ($open as $o) {
                 $q = (float) ($o['qty'] ?? 0);
                 $ep = (float) ($o['price'] ?? 0);
+                $ci = (float) ($o['commIn'] ?? 0);
                 $pnl = $dir * ($px - $ep) * $q;
                 $totQty += $q;
                 $wSum += $q * $ep;
                 $upnl += $pnl;
+                $commIn += $ci;
                 $legs[] = [
                     'tag' => self::ruEntryLabel((string) ($o['id'] ?? ''), $dir),
+                    'reason' => self::ruEntryReason((string) ($o['comment'] ?? ''), (string) ($o['id'] ?? ''), $dir),
                     'price' => round($ep, $scale),
                     'qty' => round($q, 4),
+                    'commIn' => round($ci, 2),
                     'pnl' => round($pnl, 2),
                     'time' => (int) ($o['time'] ?? 0),
                 ];
             }
+            $netUpnl = $upnl - $commIn;
             $avgEntry = $totQty > 0 ? round($wSum / $totQty, $scale) : round((float) $main['price'], $scale);
             $sl0 = $plotLast['SL 1-й ноги'] ?? $plotLast['Стоп SL 1-й ноги'] ?? null;
             $sl1 = $plotLast['SL доливки 1'] ?? null;
             $sl2 = $plotLast['SL доливки 2'] ?? null;
             $pyr = $plotLast['Уровень пирамидинга'] ?? $plotLast['Пирамида / TP'] ?? null;
 
+            $slRiskUsd = $sl0 !== null ? round(abs($sl0 - $avgEntry) * $totQty, 2) : null;
+            $pyrProfitUsd = $pyr !== null ? round(abs($pyr - $avgEntry) * $totQty, 2) : null;
+            $entryPrice = round((float) $main['price'], $scale);
+
             $priceLines = [
-                ['price' => (float) $main['price'], 'color' => '#2962ff', 'lineStyle' => 0, 'title' => 'Вход 1-й ноги'],
+                ['price' => (float) $main['price'], 'color' => '#2962ff', 'lineStyle' => 0, 'lineWidth' => 2, 'title' => "ВХОД {$dirLbl} @ {$entryPrice}"],
             ];
             if ($sl0 !== null) {
-                $priceLines[] = ['price' => $sl0, 'color' => '#ef5350', 'lineStyle' => 0, 'title' => 'SL 1-й ноги'];
+                $slTag = $slRiskUsd !== null ? ' (-$' . number_format($slRiskUsd, 0, '.', '') . ')' : '';
+                $priceLines[] = ['price' => $sl0, 'color' => '#ef5350', 'lineStyle' => 0, 'lineWidth' => 2, 'title' => 'SL' . $slTag];
             }
             if ($sl1 !== null) {
-                $priceLines[] = ['price' => $sl1, 'color' => '#ff7043', 'lineStyle' => 2, 'title' => 'SL доливки 1'];
+                $priceLines[] = ['price' => $sl1, 'color' => '#ff7043', 'lineStyle' => 2, 'lineWidth' => 1, 'title' => 'SL доливки 1'];
             }
             if ($sl2 !== null) {
-                $priceLines[] = ['price' => $sl2, 'color' => '#ffa726', 'lineStyle' => 2, 'title' => 'SL доливки 2'];
+                $priceLines[] = ['price' => $sl2, 'color' => '#ffa726', 'lineStyle' => 2, 'lineWidth' => 1, 'title' => 'SL доливки 2'];
             }
             if ($pyr !== null) {
-                $priceLines[] = ['price' => $pyr, 'color' => '#ff9800', 'lineStyle' => 2, 'title' => 'Цель пирамиды'];
+                $pyrTag = $pyrProfitUsd !== null ? ' (+$' . number_format($pyrProfitUsd, 0, '.', '') . ')' : '';
+                $priceLines[] = ['price' => $pyr, 'color' => '#ff9800', 'lineStyle' => 2, 'lineWidth' => 1, 'title' => 'ДОЛИВКА' . $pyrTag];
             }
 
             $nextSteps = [];
@@ -941,7 +985,7 @@ final class PaperBots
             if ($sl0 !== null) {
                 $slDist = $pctDiff($sl0);
                 $isBe = ($dir > 0 && $sl0 >= (float) $main['price']) || ($dir < 0 && $sl0 <= (float) $main['price']);
-                $nextSteps[] = ($isBe ? 'Стоп 1-й ноги уже защищён (в БУ/плюсе) на ' : 'Защитный стоп-лосс 1-й ноги стоит на ') . round($sl0, $scale) . " ({$slDist}% от цены).";
+                $nextSteps[] = ($isBe ? 'Стоп 1-й ноги уже защищён (в БУ/плюсе) на ' : 'Защитный стоп-лосс 1-й ноги стоит на ') . round($sl0, $scale) . " ({$slDist}% от цены" . ($slRiskUsd !== null ? ", риск ~-$" . number_format($slRiskUsd, 2, '.', '') : '') . ").";
             }
             $nextSteps[] = "Досрочное закрытие сработает при обратном сигнале стратегии в сторону " . ($dir > 0 ? 'SHORT' : 'LONG') . '.';
 
@@ -954,16 +998,22 @@ final class PaperBots
                 'position' => [
                     'legsCount' => count($open),
                     'avgEntry' => $avgEntry,
-                    'firstEntry' => round((float) $main['price'], $scale),
+                    'firstEntry' => $entryPrice,
+                    'entryTime' => (int) ($main['time'] ?? 0),
+                    'entryReason' => self::ruEntryReason((string) ($main['comment'] ?? ''), (string) ($main['id'] ?? ''), $dir),
                     'totalQty' => round($totQty, 4),
                     'notionalUsd' => round($totQty * $px, 2),
                     'unrealizedPnl' => round($upnl, 2),
+                    'commIn' => round($commIn, 2),
+                    'netPnl' => round($netUpnl, 2),
                     'sl0' => $sl0 !== null ? round($sl0, $scale) : null,
                     'sl0DistPct' => $sl0 !== null ? $pctDiff($sl0) : null,
+                    'slRiskUsd' => $slRiskUsd,
                     'sl1' => $sl1 !== null ? round($sl1, $scale) : null,
                     'sl2' => $sl2 !== null ? round($sl2, $scale) : null,
                     'pyrTarget' => $pyr !== null ? round($pyr, $scale) : null,
                     'pyrDistPct' => $pyr !== null ? $pctDiff($pyr) : null,
+                    'pyrProfitUsd' => $pyrProfitUsd,
                     'legs' => $legs,
                 ],
                 'nextSteps' => $nextSteps,

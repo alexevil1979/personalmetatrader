@@ -39,10 +39,24 @@
 
   <section id="bSummary" class="b-kpi-bar"></section>
 
+  <section id="bActiveSection" class="b-active-card">
+    <div class="b-sec-head">
+      <b>🔥 Открытые позиции сейчас (<span id="bActiveCnt">0</span>)</b>
+      <span id="bActivePnl" class="b-active-pnl"></span>
+      <span class="grow"></span>
+      <span style="font-size:11px;color:var(--mut)">Клик по строке или 📈 откроет сделку на графике ниже</span>
+    </div>
+    <div id="bActivePositions" class="b-tbl-wrap"></div>
+  </section>
+
+  <section id="bGrid" class="b-grid"></section>
+
   <section id="bInspector" class="b-insp-card hidden">
     <div class="b-sec-head b-insp-head">
+      <b id="bInspTitle" class="b-insp-title">График бота</b>
       <div class="b-insp-tabs" id="bInspTabs"></div>
       <span class="grow"></span>
+      <label class="b-insp-d1" title="Отключить масштаб по далёкой D1 EMA50, чтобы свечи и позиция были крупнее"><input type="checkbox" id="bInspScaleD1"> Масштаб по D1 EMA</label>
       <span id="bInspPx" class="b-insp-px"></span>
       <button id="bInspReload" type="button" title="Обновить график и пересчитать уровни">↻ График</button>
     </div>
@@ -53,6 +67,21 @@
       </div>
       <aside id="bInspAnalysis" class="b-insp-analysis">Загрузка графика и анализа…</aside>
     </div>
+  </section>
+
+  <section class="b-hist-card">
+    <div class="b-sec-head">
+      <div class="tabs" style="margin:0;border:none">
+        <button type="button" data-btab="trades" class="on">История сделок (<span id="bTrdCnt">0</span>)</button>
+        <button type="button" data-btab="log">Журнал действий (<span id="bLogCnt">0</span>)</button>
+        <button type="button" data-btab="open">Открытые подробно (<span id="bOpenCnt">0</span>)</button>
+      </div>
+      <span class="grow"></span>
+      <label class="b-flt">Бот: <select id="bFilterBot"><option value="">Все боты</option></select></label>
+    </div>
+    <div id="bTabTrades" class="b-tbl-wrap"></div>
+    <div id="bTabLog" class="b-tbl-wrap hidden"></div>
+    <div id="bTabOpen" class="b-tbl-wrap hidden"></div>
   </section>
 
   <section class="b-chart-card">
@@ -66,23 +95,6 @@
       <span id="bWsStat" class="b-ws-stat">Bybit WS: …</span>
     </div>
     <div id="bChart"></div>
-  </section>
-
-  <section id="bGrid" class="b-grid"></section>
-
-  <section class="b-hist-card">
-    <div class="b-sec-head">
-      <div class="tabs" style="margin:0;border:none">
-        <button type="button" data-btab="open" class="on">Открытые позиции (<span id="bOpenCnt">0</span>)</button>
-        <button type="button" data-btab="trades">История сделок (<span id="bTrdCnt">0</span>)</button>
-        <button type="button" data-btab="log">Журнал действий (<span id="bLogCnt">0</span>)</button>
-      </div>
-      <span class="grow"></span>
-      <label class="b-flt">Бот: <select id="bFilterBot"><option value="">Все боты</option></select></label>
-    </div>
-    <div id="bTabOpen" class="b-tbl-wrap"></div>
-    <div id="bTabTrades" class="b-tbl-wrap hidden"></div>
-    <div id="bTabLog" class="b-tbl-wrap hidden"></div>
   </section>
 </main>
 

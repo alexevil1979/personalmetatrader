@@ -5,10 +5,10 @@
   const TF_LBL = { '1': 'M1', '3': 'M3', '5': 'M5', '15': 'M15', '30': 'M30', '60': 'H1', '120': 'H2', '240': 'H4', '360': 'H6', '720': 'H12', D: 'D1' };
   const COLORS = ['#2962ff', '#26a69a', '#ab47bc', '#ff9800', '#ef5350', '#00bcd4', '#ffd54f'];
 
-  let csrf = '', bots = [], chart = null, chartSeries = [], chartMode = 'bots', bTab = 'open';
+  let csrf = '', bots = [], chart = null, chartSeries = [], chartMode = 'bots', bTab = 'trades';
   let livePrices = {}, ws = null, wsSubs = '', wsTimer = null, renderRaf = null;
   let scriptsList = [];
-  let inspBotId = 0, inspData = null, cChart = null, cMain = null, cExtras = [], cPriceLines = [], cMarkersApi = null;
+  let inspBotId = 0, inspReqSeq = 0, inspData = null, cChart = null, cMain = null, cExtras = [], cPriceLines = [], cMarkersApi = null;
   let emergState = null, guard = null;
 
   async function api(m, p, body) {
@@ -94,6 +94,19 @@
     if (/^reverse by /i.test(c)) return 'Переворот';
     return c || 'Закрытие';
   }
+  function ruEntryReason(comment, id, dir) {
+    const c = String(comment || '').trim(), s = String(id || '').trim();
+    const d = dir > 0 ? 'вверх (LONG)' : 'вниз (SHORT)';
+    let m = /^Pyr(\d+)/i.exec(s);
+    if (m) return `Доливка ${m[1]} по тренду`;
+    if (/^Pyr/i.test(s)) return 'Доливка по тренду';
+    if (/^Brk/i.test(c)) return `Пробой сигнальной линии ${d}`;
+    if (/^Ret/i.test(c)) return `Ретест сигнальной линии ${d}`;
+    if (/NWE/i.test(c)) return `Пробой конверта NWE ${d}`;
+    if (/NB|Noise/i.test(c)) return `Пробой 8б + Noise Band + ER ${d}`;
+    if (/VWMA/i.test(c)) return `Пересечение VWMA + EMA50 ${d}`;
+    return c || `Сигнал стратегии ${d}`;
+  }
 
   function renderCommandBar() {
     let running = 0, paused = 0, openLegs = 0, botsOpen = 0;
@@ -109,7 +122,7 @@
       if (lm.open.length) {
         botsOpen++;
         openLegs += lm.open.length;
-        totOpenPnl += lm.openPnl;
+        totOpenPnl += lm.openPnlNet;
         const qty = lm.open.reduce((s, o) => s + Number(o.qty || 0), 0);
         totExp += qty * lm.lastPx;
 
@@ -179,11 +192,13 @@
     }
     const baseOpen = Number(m.openProfit || 0);
     const delta = open.length ? (openPnlLive - baseOpen) : 0;
+    const commOpen = open.reduce((acc, t) => acc + Number(t.commIn || 0), 0);
+    const openPnlNet = openPnlLive - commOpen;
     const eq = Number(m.finalEquity ?? cap) + delta;
     const net = eq - cap;
     const netPct = cap > 0 ? (net / cap) * 100 : 0;
     return {
-      cap, eq, net, netPct, openPnl: openPnlLive, lastPx, open,
+      cap, eq, net, netPct, openPnl: openPnlLive, commOpen, openPnlNet, lastPx, open,
       closed: snap.trades || [],
       trades: Number(m.trades || 0),
       wins: Number(m.wins || 0),
@@ -312,11 +327,20 @@
   function renderInspTabs() {
     if (!bots.length) { $('#bInspector').classList.add('hidden'); return; }
     $('#bInspector').classList.remove('hidden');
+    const cur = bots.find((x) => x.id === inspBotId);
+    if (cur) $('#bInspTitle').textContent = `График: ${cur.name}`;
     $('#bInspTabs').innerHTML = bots.map((b, idx) => {
       const col = COLORS[idx % COLORS.length];
+      const lm = liveBotMetrics(b);
+      let stBadge = '<span class="b-insp-tab-st flat">Ждёт</span>';
+      if (lm.open.length) {
+        const isL = Number(lm.open[0].dir || 1) > 0;
+        stBadge = `<span class="b-insp-tab-st ${isL ? 'open-l' : 'open-s'}">${isL ? 'LONG' : 'SHORT'} ${fmtUsd(lm.openPnlNet, true)}</span>`;
+      }
       return `<button type="button" class="b-insp-tab${b.id === inspBotId ? ' on' : ''}" data-insp="${b.id}">
         <span class="b-insp-dot" style="background:${col}"></span>
         <span>${esc(b.name)}</span>
+        ${stBadge}
       </button>`;
     }).join('');
   }
@@ -351,20 +375,26 @@
       const openRow = (bot.snapshot && bot.snapshot.openTrades) ? bot.snapshot.openTrades : [];
       const dirNum = an.direction === 'LONG' ? 1 : -1;
       let upnlLive = pos.unrealizedPnl;
+      let commOpen = Number(pos.commIn || 0);
       if (openRow.length && livePx > 0) {
         upnlLive = openRow.reduce((s, o) => s + dirNum * (livePx - Number(o.price || 0)) * Number(o.qty || 0), 0);
+        commOpen = openRow.reduce((s, o) => s + Number(o.commIn || 0), 0);
       }
+      const netUpnl = upnlLive - commOpen;
+      const reasonTxt = pos.entryReason || (openRow[0] ? ruEntryReason(openRow[0].comment, openRow[0].id, dirNum) : '');
+      const slRiskTxt = pos.slRiskUsd !== null && pos.slRiskUsd !== undefined ? ` / −$${Number(pos.slRiskUsd).toFixed(0)}` : '';
       mainHtml = `
         <div class="bi-top">
           <span class="bi-badge ${clsDir}">В ПОЗИЦИИ: ${esc(an.direction)} (${pos.legsCount} ${pos.legsCount === 1 ? 'нога' : 'ноги'})</span>
-          <b class="${upnlLive >= 0 ? 'up' : 'dn'}">${fmtUsd(upnlLive, true)}</b>
+          <b class="${netUpnl >= 0 ? 'up' : 'dn'}" title="С учётом комиссии входа −$${commOpen.toFixed(2)}">${fmtUsd(netUpnl, true)} <small style="font-weight:400;color:var(--mut)">(ком. −$${commOpen.toFixed(2)})</small></b>
         </div>
         <div class="bi-box">
           <div class="bi-box-title">Активная позиция и уровни</div>
+          ${reasonTxt ? `<div class="bi-reason"><b>Причина входа:</b> ${esc(reasonTxt)}${pos.entryTime ? ` · <span style="color:var(--mut)">${fmtDt(pos.entryTime)}</span>` : ''}</div>` : ''}
           <div class="bi-kv-grid">
             <div class="bi-kv"><span>Средний вход</span><b>${fmtPx(pos.avgEntry)}</b></div>
             <div class="bi-kv"><span>Объём / Номинал</span><b>${Number(pos.totalQty).toFixed(4)} (~$${Math.round(pos.totalQty * livePx)})</b></div>
-            <div class="bi-kv"><span>SL 1-й ноги</span><b class="dn">${pos.sl0 !== null ? `${fmtPx(pos.sl0)} (${fmtDist(pos.sl0)})` : '—'}</b></div>
+            <div class="bi-kv"><span>SL 1-й ноги</span><b class="dn">${pos.sl0 !== null ? `${fmtPx(pos.sl0)} (${fmtDist(pos.sl0)}${slRiskTxt})` : '—'}</b></div>
             <div class="bi-kv"><span>Цель пирамидинга</span><b style="color:#ff9800">${pos.pyrTarget !== null ? `${fmtPx(pos.pyrTarget)} (${fmtDist(pos.pyrTarget)})` : 'Макс. ног'}</b></div>
           </div>
           ${pos.legs && pos.legs.length ? `<div class="bi-legs">${pos.legs.map((l) => {
@@ -417,12 +447,13 @@
   }
 
   function updateInspLivePrice() {
-    if (!inspData || !inspData.bot) return;
+    if (!inspData || !inspData.bot || inspData.bot.id !== inspBotId) return;
     const bot = inspData.bot;
     const candles = inspData.candles || [];
     const last = candles[candles.length - 1];
     const px = (bot.status === 'running' && livePrices[bot.symbol]) ? livePrices[bot.symbol] : Number(last ? last.close : 0);
     if (!px) return;
+    if (last && last.close > 0 && Math.abs(px - last.close) / last.close > 0.35) return;
     $('#bInspPx').innerHTML = `${esc(bot.symbol)} · ${esc(TF_LBL[bot.tf] || bot.tf)}: <b>${fmtPx(px)}</b>`;
     if (cMain && last) {
       cMain.update({
@@ -437,7 +468,7 @@
   }
 
   function renderInspector() {
-    if (!inspData) return;
+    if (!inspData || !inspData.bot || inspData.bot.id !== inspBotId) return;
     renderInspTabs();
     initCandleChart();
     clearInspectorOverlays();
@@ -446,19 +477,26 @@
     cMain.setData(candles);
     const digits = Math.min(6, Math.max(2, Number(inspData.digits || 2)));
     cMain.applyOptions({ priceFormat: { type: 'price', precision: digits, minMove: Number(inspData.tickSize || 0.01) } });
+    try { cChart.priceScale('right').applyOptions({ autoScale: true }); } catch { /* ignore */ }
 
+    const scaleD1 = $('#bInspScaleD1') ? $('#bInspScaleD1').checked : false;
     const legendItems = [];
     for (const pl of inspData.plots || []) {
       const isLvl = /^(SL|Стоп|Уровень|Пирамида)/i.test(pl.title);
-      const ls = cChart.addSeries(LightweightCharts.LineSeries, {
+      const isD1 = /^D1/i.test(pl.title);
+      const opts = {
         color: pl.color || '#2962ff',
         lineWidth: isLvl ? 1 : Math.min(2, pl.width || 1),
         lineStyle: isLvl ? LightweightCharts.LineStyle.Dashed : LightweightCharts.LineStyle.Solid,
         priceLineVisible: false,
-        lastValueVisible: !isLvl,
+        lastValueVisible: !isLvl && !(isD1 && !scaleD1),
         crosshairMarkerVisible: false,
         title: pl.title,
-      });
+      };
+      if (isD1 && !scaleD1) {
+        opts.autoscaleInfoProvider = () => null;
+      }
+      const ls = cChart.addSeries(LightweightCharts.LineSeries, opts);
       ls.setData(pl.data || []);
       cExtras.push(ls);
       legendItems.push(`<span class="b-leg-item"><span class="b-leg-sw" style="background:${esc(pl.color || '#2962ff')}"></span>${esc(pl.title)}</span>`);
@@ -469,7 +507,7 @@
       const pl = cMain.createPriceLine({
         price: Number(l.price),
         color: l.color || '#ff9800',
-        lineWidth: 1,
+        lineWidth: l.lineWidth || (l.lineStyle === 0 ? 2 : 1),
         lineStyle: l.lineStyle === 0 ? LightweightCharts.LineStyle.Solid : (l.lineStyle === 3 ? LightweightCharts.LineStyle.Dotted : LightweightCharts.LineStyle.Dashed),
         axisLabelVisible: true,
         title: l.title || '',
@@ -485,6 +523,7 @@
       position: m.position,
       color: m.color,
       shape: m.shape,
+      size: m.size || 1,
       text: m.text,
     }));
     if (cMarkersApi && typeof cMarkersApi.setMarkers === 'function') {
@@ -492,28 +531,43 @@
     }
 
     if (candles.length > 0) {
-      const fromIdx = Math.max(0, candles.length - 105);
-      cChart.timeScale().setVisibleRange({ from: candles[fromIdx].time, to: candles[candles.length - 1].time + 3600 });
+      const openPos = inspData.analysis && inspData.analysis.position;
+      let fromIdx = Math.max(0, candles.length - 85);
+      if (openPos && openPos.entryTime) {
+        const ei = candles.findIndex((c) => c.time >= openPos.entryTime);
+        if (ei >= 0) fromIdx = Math.max(0, Math.min(fromIdx, ei - 15));
+      }
+      const step = candles.length > 1 ? (candles[candles.length - 1].time - candles[candles.length - 2].time) : 3600;
+      cChart.timeScale().setVisibleRange({ from: candles[fromIdx].time, to: candles[candles.length - 1].time + step * 4 });
     }
     updateInspLivePrice();
   }
 
   async function loadInspector(botId, scroll = false) {
     if (!botId) return;
+    const seq = ++inspReqSeq;
     inspBotId = botId;
+    inspData = null;
     renderInspTabs();
     renderGrid();
-    $('#bInspAnalysis').innerHTML = '<div style="color:var(--mut);padding:12px">Расчёт индикаторов и уровней…</div>';
+    const cur = bots.find((x) => x.id === botId);
+    if (cur) {
+      const lm = liveBotMetrics(cur);
+      $('#bInspPx').innerHTML = `${esc(cur.symbol)} · ${esc(TF_LBL[cur.tf] || cur.tf)}: <b>${fmtPx(lm.lastPx)}</b>`;
+    }
+    $('#bInspAnalysis').innerHTML = '<div style="color:var(--mut);padding:12px">Загрузка свечей и расчёт уровней…</div>';
     if (scroll) {
       $('#bInspector').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
     try {
-      inspData = await api('GET', `bots/${botId}/chart`);
-      if (inspBotId === botId) {
-        renderInspector();
-      }
+      const data = await api('GET', `bots/${botId}/chart`);
+      if (seq !== inspReqSeq || inspBotId !== botId) return;
+      inspData = data;
+      renderInspector();
     } catch (e) {
-      $('#bInspAnalysis').innerHTML = `<div class="bc-err">Ошибка загрузки графика: ${esc(e.message)}</div>`;
+      if (seq === inspReqSeq) {
+        $('#bInspAnalysis').innerHTML = `<div class="bc-err">Ошибка загрузки графика: ${esc(e.message)}</div>`;
+      }
     }
   }
 
@@ -546,14 +600,15 @@
       if (lm.open.length) {
         const main = lm.open[0];
         const dirBadge = main.dir > 0 ? '<span class="bc-dir up">LONG</span>' : '<span class="bc-dir dn">SHORT</span>';
-        const opCls = lm.openPnl >= 0 ? 'up' : 'dn';
+        const opCls = lm.openPnlNet >= 0 ? 'up' : 'dn';
         const totQty = lm.open.reduce((a, t) => a + Number(t.qty || 0), 0);
         const slVal = levels['SL 1-й ноги'] ?? levels['Стоп SL 1-й ноги'] ?? null;
         const p1Val = levels['Уровень пирамидинга'] ?? levels['Пирамида / TP'] ?? null;
+        const whyTxt = ruEntryReason(main.comment, main.id, main.dir);
         posHtml = `<div class="bc-pos">
-          <div>${dirBadge} <b>${lm.open.length}</b> ${lm.open.length === 1 ? 'нога' : 'ноги'} · объём <b>${totQty.toFixed(4)}</b> · вход ${fmtPx(main.price)}</div>
-          <div class="${opCls}" style="font-weight:700">${fmtUsd(lm.openPnl, true)}</div>
-          ${(slVal || p1Val) ? `<div class="bc-lvls">${slVal ? `SL: <b>${fmtPx(slVal)}</b>` : ''}${slVal && p1Val ? ' · ' : ''}${p1Val ? `Цель пир.: <b>${fmtPx(p1Val)}</b>` : ''}</div>` : ''}
+          <div>${dirBadge} <b>${lm.open.length}</b> ${lm.open.length === 1 ? 'нога' : 'ноги'} · вход <b>${fmtPx(main.price)}</b> · <b>${totQty.toFixed(4)}</b></div>
+          <div class="${opCls}" style="font-weight:700" title="Чистый P&L с учётом комиссии входа −$${lm.commOpen.toFixed(2)}">${fmtUsd(lm.openPnlNet, true)}</div>
+          <div class="bc-lvls">${esc(whyTxt)}${(slVal || p1Val) ? ` · ${slVal ? `SL: <b>${fmtPx(slVal)}</b>` : ''}${slVal && p1Val ? ' · ' : ''}${p1Val ? `Пир.: <b>${fmtPx(p1Val)}</b>` : ''}` : ''}</div>
         </div>`;
       } else {
         posHtml = `<div class="bc-pos flat">
@@ -561,7 +616,7 @@
         </div>`;
       }
 
-      return `<div class="bot-card${isRun ? '' : ' paused'}${b.id === inspBotId ? ' inspected' : ''}" data-bid="${b.id}">
+      return `<div class="bot-card${isRun ? '' : ' paused'}${lm.open.length ? ' has-open' : ''}${b.id === inspBotId ? ' inspected' : ''}" data-bid="${b.id}">
         <div class="bc-head">
           <span class="bc-dot" style="background:${dotCol}"></span>
           <b class="bc-name">${esc(b.name)}</b>
@@ -679,12 +734,72 @@
       : '<div class="b-empty-tbl">Закрытых сделок со старта пока нет — история появится автоматически после закрытия первых сделок.</div>';
   }
 
+  function renderActivePositions() {
+    const rows = [];
+    let totNet = 0;
+    for (const b of bots) {
+      const lm = liveBotMetrics(b);
+      if (!lm.open.length) continue;
+      const snap = b.snapshot || {};
+      const lvls = snap.levels || {};
+      const main = lm.open[0];
+      const dir = Number(main.dir || 1);
+      const totQty = lm.open.reduce((s, o) => s + Number(o.qty || 0), 0);
+      const wSum = lm.open.reduce((s, o) => s + Number(o.qty || 0) * Number(o.price || 0), 0);
+      const avgPx = totQty > 0 ? wSum / totQty : Number(main.price || 0);
+      const sl = lvls['SL 1-й ноги'] ?? lvls['Стоп SL 1-й ноги'] ?? null;
+      const pyr = lvls['Уровень пирамидинга'] ?? lvls['Пирамида / TP'] ?? null;
+      const slPct = (sl && lm.lastPx > 0) ? ((Number(sl) - lm.lastPx) / lm.lastPx * 100) : null;
+      const pyrPct = (pyr && lm.lastPx > 0) ? ((Number(pyr) - lm.lastPx) / lm.lastPx * 100) : null;
+      const slUsd = sl ? Math.abs(Number(sl) - avgPx) * totQty : null;
+      const notl = totQty * lm.lastPx;
+      const pnlPct = lm.cap > 0 ? (lm.openPnlNet / lm.cap * 100) : 0;
+      totNet += lm.openPnlNet;
+      rows.push({ b, lm, main, dir, totQty, avgPx, sl, slPct, slUsd, pyr, pyrPct, notl, pnlPct });
+    }
+
+    $('#bActiveCnt').textContent = String(rows.length);
+    const pEl = $('#bActivePnl');
+    if (rows.length) {
+      pEl.innerHTML = `<span class="${totNet >= 0 ? 'up' : 'dn'}">Чистый: ${fmtUsd(totNet, true)}</span>`;
+      pEl.classList.remove('hidden');
+    } else {
+      pEl.classList.add('hidden');
+    }
+
+    $('#bActivePositions').innerHTML = rows.length
+      ? `<table class="b-tbl"><thead><tr>
+          <th>Бот · Пара</th><th>Позиция и причина входа</th><th>Вход → Сейчас</th><th>Объём / Номинал</th><th>Стоп-лосс (SL)</th><th>Цель доливки</th><th>Чистый P&amp;L</th><th>Управление</th>
+        </tr></thead><tbody>${rows.map(({ b, lm, main, dir, totQty, avgPx, sl, slPct, slUsd, pyr, pyrPct, notl, pnlPct }) => `
+          <tr class="b-pos-row" data-pos-id="${b.id}">
+            <td><b>${esc(b.name)}</b><br><small>${esc(b.symbol)} · ${esc(TF_LBL[b.tf] || b.tf)}</small></td>
+            <td>
+              <span class="bc-dir ${dir > 0 ? 'up' : 'dn'}">${dir > 0 ? 'LONG' : 'SHORT'}</span>
+              <b>${lm.open.length} ${lm.open.length === 1 ? 'нога' : 'ноги'}</b> · <small>${fmtDt(main.time)}</small><br>
+              <small>${esc(ruEntryReason(main.comment, main.id, dir))}</small>
+            </td>
+            <td><b>${fmtPx(avgPx)}</b> → <b>${fmtPx(lm.lastPx)}</b></td>
+            <td><b>${totQty.toFixed(4)}</b><br><small>~$${Math.round(notl)}</small></td>
+            <td class="dn">${sl !== null ? `<b>${fmtPx(sl)}</b><br><small>${slPct >= 0 ? '+' : '−'}${Math.abs(slPct).toFixed(2)}% (−$${slUsd.toFixed(0)})</small>` : '—'}</td>
+            <td style="color:#ff9800">${pyr !== null ? `<b>${fmtPx(pyr)}</b><br><small>${pyrPct >= 0 ? '+' : '−'}${Math.abs(pyrPct).toFixed(2)}%</small>` : 'Макс. ног'}</td>
+            <td class="${lm.openPnlNet >= 0 ? 'up' : 'dn'}" style="font-weight:700">${fmtUsd(lm.openPnlNet, true)} <small>(${fmtPct(pnlPct)})</small><br><small style="color:var(--mut);font-weight:400">ком. −$${lm.commOpen.toFixed(2)}</small></td>
+            <td style="white-space:nowrap">
+              <button type="button" class="bc-chart-btn" data-act="chart" data-id="${b.id}" title="Показать на графике">📈 На график</button>
+              <button type="button" class="bc-btn-warn" data-act="close" data-id="${b.id}" title="Закрыть позицию сейчас">✕</button>
+              <button type="button" class="bc-btn-danger" data-act="stop" data-id="${b.id}" title="Закрыть и поставить на паузу">🛑</button>
+            </td>
+          </tr>`).join('')}</tbody></table>`
+      : '<div class="b-empty-tbl" style="padding:12px">Сейчас открытых позиций нет — все боты в ожидании подтверждённого сигнала (условия и уровни входа видны на графике ниже).</div>';
+  }
+
   function fullRender() {
     renderCommandBar();
     renderSummary();
-    renderChart();
+    renderActivePositions();
     renderGrid();
+    renderInspTabs();
     renderTables();
+    renderChart();
   }
 
   function scheduleLiveUpdate() {
@@ -693,6 +808,8 @@
       renderRaf = null;
       renderCommandBar();
       renderSummary();
+      renderActivePositions();
+      renderInspTabs();
       if (!$('#bGrid').querySelector('button:active, a:active')) renderGrid();
       if (bTab === 'open') renderTables();
       updateInspLivePrice();
@@ -742,7 +859,7 @@
     if (j.guard) guard = j.guard;
     syncWs();
     if (!quiet) fullRender();
-    else { renderCommandBar(); renderSummary(); renderGrid(); renderTables(); renderChart(); }
+    else { renderCommandBar(); renderSummary(); renderActivePositions(); renderGrid(); renderInspTabs(); renderTables(); renderChart(); }
   }
 
   function openEmergencyModal(mode, botId = 0) {
@@ -750,7 +867,7 @@
     const openLegs = bots.reduce((s, x) => s + ((x.snapshot && x.snapshot.openTrades) ? x.snapshot.openTrades.length : 0), 0);
     const runningCnt = bots.filter((x) => x.status === 'running').length;
     const pausedCnt = bots.filter((x) => x.status === 'paused').length;
-    const totOpenPnl = bots.reduce((s, x) => s + liveBotMetrics(x).openPnl, 0);
+    const totOpenPnl = bots.reduce((s, x) => s + liveBotMetrics(x).openPnlNet, 0);
 
     const cfg = {
       kill_all: {
@@ -783,7 +900,7 @@
       },
       bot_close: {
         title: `✕ Закрыть позицию · ${b ? b.name : ''}`,
-        desc: b ? `Закрыть открытые ноги бота «<b>${esc(b.name)}</b>» по текущей цене <b>${fmtPx(liveBotMetrics(b).lastPx)}</b> (текущ. P&amp;L <b class="${liveBotMetrics(b).openPnl >= 0 ? 'up' : 'dn'}">${fmtUsd(liveBotMetrics(b).openPnl, true)}</b>). Бот продолжит искать новые сигналы.` : '',
+        desc: b ? `Закрыть открытые ноги бота «<b>${esc(b.name)}</b>» по текущей цене <b>${fmtPx(liveBotMetrics(b).lastPx)}</b> (чистый P&amp;L <b class="${liveBotMetrics(b).openPnlNet >= 0 ? 'up' : 'dn'}">${fmtUsd(liveBotMetrics(b).openPnlNet, true)}</b>). Бот продолжит искать новые сигналы.` : '',
         btn: '✕ Закрыть позицию сейчас',
         btnCls: 'btn-warn',
         defReason: 'Ручное закрытие',
@@ -1016,6 +1133,18 @@
       const b = e.target.closest('[data-insp]');
       if (b) loadInspector(+b.dataset.insp, false);
     };
+    $('#bInspScaleD1').onchange = () => { if (inspData) renderInspector(); };
+    $('#bActivePositions').onclick = (e) => {
+      const btn = e.target.closest('[data-act]');
+      if (btn) {
+        const act = btn.dataset.act, id = +btn.dataset.id;
+        if (act === 'chart') loadInspector(id, true);
+        else if (act === 'close' || act === 'stop') openEmergencyModal(act === 'stop' ? 'bot_stop' : 'bot_close', id);
+        return;
+      }
+      const row = e.target.closest('[data-pos-id]');
+      if (row) loadInspector(+row.dataset.posId, true);
+    };
     $('#bInspReload').onclick = () => { if (inspBotId) loadInspector(inspBotId, false); };
 
     $('#bGrid').onclick = async (e) => {
@@ -1089,7 +1218,10 @@
     };
 
     await loadBots(false);
-    if (bots.length && !inspBotId) loadInspector(bots[0].id, false);
+    if (bots.length && !inspBotId) {
+      const openBot = bots.find((b) => b.snapshot && b.snapshot.openTrades && b.snapshot.openTrades.length);
+      loadInspector((openBot || bots[0]).id, false);
+    }
     setInterval(() => loadBots(true).catch(() => {}), 30000);
   }
 
