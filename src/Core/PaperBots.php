@@ -632,7 +632,7 @@ final class PaperBots
                 $d1Ema = $fv;
             } elseif (preg_match('/EMA\s*200|EMA тренда/i', $title)) {
                 $ema200 = $fv;
-            } elseif (preg_match('/^(SL 1-й ноги|Стоп SL 1-й ноги|SL доливки 1|SL доливки 2|Уровень пирамидинга|Пирамида \/ TP)/i', $title)) {
+            } elseif (preg_match('/^(SL 1-й ноги|Стоп SL 1-й ноги|Стоп SL|Активный TP|Лимитка входа|SL доливки 1|SL доливки 2|Уровень пирамидинга|Пирамида \/ TP)/i', $title)) {
                 $levels[$title] = $fv;
             }
         }
@@ -824,6 +824,12 @@ final class PaperBots
             $p['erMin'] = str_contains($preset, '0.40') ? 0.40 : 0.30;
         } elseif (preg_match('/Jesse|VWMA|Bot\s*4/i', $name)) {
             $p['kind'] = 'bot4';
+        } elseif (preg_match('/Step\s*Pullback/i', $name)) {
+            $p['kind'] = 'step_pullback';
+            $p['riskPct'] = str_contains($preset, '1x') ? 0.0 : (str_contains($preset, 'Сейф') ? 3.0 : (str_contains($preset, 'Турбо') ? 5.0 : 4.0));
+            $p['maxLev'] = str_contains($preset, '1x') ? 1.0 : (str_contains($preset, 'Сейф') ? 3.0 : 3.5);
+            $p['pyr1R'] = str_contains($preset, '1x') ? 0.0 : 2.5;
+            $p['pyr2R'] = str_contains($preset, 'Пир.2×') ? 5.0 : 0.0;
         }
         return $p;
     }
@@ -947,10 +953,11 @@ final class PaperBots
             }
             $netUpnl = $upnl - $commIn;
             $avgEntry = $totQty > 0 ? round($wSum / $totQty, $scale) : round((float) $main['price'], $scale);
-            $sl0 = $plotLast['SL 1-й ноги'] ?? $plotLast['Стоп SL 1-й ноги'] ?? null;
+            $sl0 = $plotLast['SL 1-й ноги'] ?? $plotLast['Стоп SL 1-й ноги'] ?? $plotLast['Стоп SL'] ?? null;
             $sl1 = $plotLast['SL доливки 1'] ?? null;
             $sl2 = $plotLast['SL доливки 2'] ?? null;
             $pyr = $plotLast['Уровень пирамидинга'] ?? $plotLast['Пирамида / TP'] ?? null;
+            $tpAct = $plotLast['Активный TP'] ?? null;
 
             $slRiskUsd = $sl0 !== null ? round(abs($sl0 - $avgEntry) * $totQty, 2) : null;
             $pyrProfitUsd = $pyr !== null ? round(abs($pyr - $avgEntry) * $totQty, 2) : null;
@@ -962,6 +969,10 @@ final class PaperBots
             if ($sl0 !== null) {
                 $slTag = $slRiskUsd !== null ? ' (-$' . number_format($slRiskUsd, 0, '.', '') . ')' : '';
                 $priceLines[] = ['price' => $sl0, 'color' => '#ef5350', 'lineStyle' => 0, 'lineWidth' => 2, 'title' => 'SL' . $slTag];
+            }
+            if ($tpAct !== null) {
+                $tpUsd = round(abs($tpAct - $avgEntry) * $totQty, 0);
+                $priceLines[] = ['price' => $tpAct, 'color' => '#26a69a', 'lineStyle' => 0, 'lineWidth' => 2, 'title' => "TP (+\${$tpUsd})"];
             }
             if ($sl1 !== null) {
                 $priceLines[] = ['price' => $sl1, 'color' => '#ff7043', 'lineStyle' => 2, 'lineWidth' => 1, 'title' => 'SL доливки 1'];
@@ -1140,6 +1151,22 @@ final class PaperBots
                     'value' => round($emaSig, $scale) . ' (' . ($pctDiff($emaSig) >= 0 ? '+' : '') . $pctDiff($emaSig) . '%)',
                     'level' => round($emaSig, $scale),
                 ];
+            }
+        } elseif ($p['kind'] === 'step_pullback') {
+            $lmt = $plotLast['Лимитка входа'] ?? null;
+            if ($lmt !== null) {
+                $targetDir = $lmt < $px ? 1 : -1;
+                $sideLbl = $targetDir > 0 ? 'LONG' : 'SHORT';
+                $trig = $lmt;
+                $trigLabel = 'Лимитный ордер на откате ' . ($targetDir > 0 ? 'вверх (LONG)' : 'вниз (SHORT)');
+                $checklist[] = [
+                    'label' => 'Активная лимитка входа',
+                    'ok' => false,
+                    'value' => "Ордер @ " . round($lmt, $scale) . ' (' . ($pctDiff($lmt) >= 0 ? '+' : '') . $pctDiff($lmt) . '%)',
+                    'level' => round($lmt, $scale),
+                ];
+            } else {
+                $trigLabel = 'Ожидание согласования фильтра D1+EMA200 (или сброса базы)';
             }
         }
 

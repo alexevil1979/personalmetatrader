@@ -1,0 +1,425 @@
+//@version=5
+strategy("Step Pullback v3 (Adaptive PRO)", overlay=true, pyramiding=3, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100, commission_type=strategy.commission.percent, commission_value=0.055)
+
+// ==========================================
+// ПРЕСЕТ И ПАРАМЕТРЫ СТРАТЕГИИ
+// ==========================================
+preset = input.string("PRO H1 Универсал: H1 ATR ×3.5 · SL 125% · Пир.2× (Риск 4% ≤5x)", "Готовый пресет", options=[
+  "Ручной (параметры ниже)",
+  "PRO H1 Универсал: H1 ATR ×3.5 · SL 125% · Пир.2× (Риск 4% ≤5x)",
+  "PRO H1 Сейф: H1 ATR ×3.5 · SL 125% · Пир.+50% (Риск 3% ≤4.5x)",
+  "PRO H4 Снайпер (D1+EMA200): D1 ATR ×1.4 · SL 100% · Пир.2× (Риск 4% ≤5x)",
+  "PRO H1 Макро-Тренд (D1+EMA200): D1 ATR ×1.4 · SL 100% · Пир.2× (Риск 4% ≤5x)",
+  "PRO H4 Сейф (D1 EMA50): D1 ATR ×1.2 · SL 100% · TP+10% (Риск 3% ≤4.5x)",
+  "PRO M15/H1 (% шага): 3.0% · D1 EMA50 · SL 100% · TP+10% (Риск 3% ≤4.5x)",
+  "PRO 1x Без плеча: D1 ATR ×1.4 · D1+EMA200 · SL 100% · 1x"
+], group="Пресет")
+
+stepMode = input.string("ATR ТФ", "Режим шага отката", options=["ATR ТФ", "D1 ATR", "% от цены"], group="Адаптивный шаг")
+tfAtrMult = input.float(3.5, "Множитель ATR ТФ (при ATR ТФ)", minval=0.5, maxval=30.0, step=0.25, group="Адаптивный шаг")
+d1AtrMult = input.float(1.4, "Множитель D1 ATR (при D1 ATR)", minval=0.2, maxval=10.0, step=0.05, group="Адаптивный шаг")
+stepPct = input.float(3.0, "Шаг в % от цены (при % от цены)", minval=0.3, maxval=25.0, step=0.25, group="Адаптивный шаг")
+
+dirMode = input.string("Переворот после SL", "Направление входов", options=["Переворот после SL", "По D1 EMA50", "По D1 + EMA200", "По EMA200"], group="Направление и фильтры")
+startDir = input.string("Short", "Стартовое направление (при Перевороте)", options=["Short", "Long"], group="Направление и фильтры")
+emaLen = input.int(200, "EMA тренда ТФ (0 = выкл)", minval=0, maxval=500, step=10, group="Направление и фильтры")
+d1EmaLen = input.int(50, "D1 EMA макро-фильтр (0 = выкл)", minval=0, maxval=200, step=5, group="Направление и фильтры")
+
+tpOverPct = input.float(15.0, "Перехай/перелой для TP (% от экстремума)", minval=0.0, maxval=50.0, step=1.0, group="Выход SL / TP")
+slStepPct = input.float(125.0, "Стоп SL (% от шага, 0 = 1:1 к TP)", minval=0.0, maxval=500.0, step=5.0, group="Выход SL / TP")
+ddTrigPct = input.float(0.0, "Сдвиг TP при откате (% от SL, 0 = выкл)", minval=0.0, maxval=95.0, step=5.0, group="Выход SL / TP")
+
+riskPct = input.float(4.0, "Риск на сделку (% депозита, 0 = 1x)", minval=0.0, maxval=25.0, step=0.5, group="Управление капиталом")
+maxLev = input.float(3.5, "Макс. плечо 1-й ноги", minval=1.0, maxval=20.0, step=0.5, group="Управление капиталом")
+winMult = input.float(1.25, "Анти-Мартингейл: множитель после +", minval=1.0, maxval=3.0, step=0.05, group="Управление капиталом")
+winMaxSteps = input.int(2, "Анти-Мартингейл: макс. шагов", minval=1, maxval=5, group="Управление капиталом")
+
+pyr1R = input.float(2.5, "Пирамидинг: 1-я доливка (+R, 0 = выкл)", minval=0.0, maxval=15.0, step=0.5, group="Пирамидинг по тренду")
+pyr2R = input.float(5.0, "Пирамидинг: 2-я доливка (+R, 0 = выкл)", minval=0.0, maxval=20.0, step=0.5, group="Пирамидинг по тренду")
+pyrPct = input.float(50.0, "Размер доливки (% от 1-й ноги)", minval=10.0, maxval=150.0, step=5.0, group="Пирамидинг по тренду")
+pyrMaxLev = input.float(5.0, "Макс. суммарное плечо с доливками", minval=1.0, maxval=20.0, step=0.5, group="Пирамидинг по тренду")
+pyrMoveBe = input.bool(true, "Переносить SL в БУ при 1-й доливке", group="Пирамидинг по тренду")
+
+skipAfterSl = input.int(0, "Пропускать сделок после SL (0 = выкл)", minval=0, maxval=5, group="Пропуск после SL")
+showLevels = input.bool(true, "Показывать TP и SL открытой сделки", group="Визуализация")
+showPending = input.bool(true, "Показывать лимитку входа", group="Визуализация")
+showPyrLevel = input.bool(true, "Показывать уровень пирамидинга", group="Визуализация")
+showEma = input.bool(true, "Показывать EMA200 и D1 EMA50", group="Визуализация")
+
+// ==========================================
+// РАСПАКОВКА ПРЕСЕТОВ
+// ==========================================
+bool isH1Uni  = preset == "PRO H1 Универсал: H1 ATR ×3.5 · SL 125% · Пир.2× (Риск 4% ≤5x)"
+bool isH1Saf  = preset == "PRO H1 Сейф: H1 ATR ×3.5 · SL 125% · Пир.+50% (Риск 3% ≤4.5x)"
+bool isH4Snp  = preset == "PRO H4 Снайпер (D1+EMA200): D1 ATR ×1.4 · SL 100% · Пир.2× (Риск 4% ≤5x)"
+bool isH1Mac  = preset == "PRO H1 Макро-Тренд (D1+EMA200): D1 ATR ×1.4 · SL 100% · Пир.2× (Риск 4% ≤5x)"
+bool isH4Saf  = preset == "PRO H4 Сейф (D1 EMA50): D1 ATR ×1.2 · SL 100% · TP+10% (Риск 3% ≤4.5x)"
+bool isPctM15 = preset == "PRO M15/H1 (% шага): 3.0% · D1 EMA50 · SL 100% · TP+10% (Риск 3% ≤4.5x)"
+bool is1x     = preset == "PRO 1x Без плеча: D1 ATR ×1.4 · D1+EMA200 · SL 100% · 1x"
+bool anyP     = isH1Uni or isH1Saf or isH4Snp or isH1Mac or isH4Saf or isPctM15 or is1x
+
+string effStepMode = (isH1Uni or isH1Saf) ? "ATR ТФ" : isPctM15 ? "% от цены" : anyP ? "D1 ATR" : stepMode
+float effTfMult    = (isH1Uni or isH1Saf) ? 3.5 : tfAtrMult
+float effD1Mult    = (isH4Snp or isH1Mac or is1x) ? 1.4 : isH4Saf ? 1.2 : d1AtrMult
+float effStepPct   = isPctM15 ? 3.0 : stepPct
+
+string effDirMode  = (isH1Uni or isH1Saf) ? "Переворот после SL" : (isH4Saf or isPctM15) ? "По D1 EMA50" : anyP ? "По D1 + EMA200" : dirMode
+int effStartDir    = anyP ? -1 : (startDir == "Short" ? -1 : 1)
+int effEmaLen      = anyP ? 200 : emaLen
+int effD1EmaLen    = anyP ? 50 : d1EmaLen
+
+float effTpOver    = (isH4Saf or isPctM15) ? 10.0 : anyP ? 15.0 : tpOverPct
+float effSlPct     = (isH1Uni or isH1Saf) ? 125.0 : anyP ? 100.0 : slStepPct
+float effDdTrig    = anyP ? 0.0 : ddTrigPct
+int effSkip        = anyP ? 0 : skipAfterSl
+
+float effRisk      = is1x ? 0.0 : (isH1Saf or isH4Saf or isPctM15) ? 3.0 : anyP ? 4.0 : riskPct
+float effMaxLev    = is1x ? 1.0 : (isH1Saf or isH4Saf or isPctM15) ? 3.0 : anyP ? 3.5 : maxLev
+float effWinMult   = is1x ? 1.0 : anyP ? 1.25 : winMult
+int effWinMax      = anyP ? 2 : winMaxSteps
+
+float effPyr1R     = is1x ? 0.0 : anyP ? 2.5 : pyr1R
+float effPyr2R     = (isH1Uni or isH4Snp or isH1Mac) ? 5.0 : anyP ? 0.0 : pyr2R
+float effPyrPct    = anyP ? 50.0 : pyrPct
+float effPyrMaxL   = is1x ? 1.0 : (isH1Saf or isH4Saf or isPctM15) ? 4.5 : anyP ? 5.0 : pyrMaxLev
+bool effPyrBe      = anyP ? true : pyrMoveBe
+
+// ==========================================
+// КАУЗАЛЬНЫЕ ИНДИКАТОРЫ (TF ATR, EMA200, D1 EMA50, D1 ATR14)
+// ==========================================
+float tfAtrVal = ta.atr(14)
+float ema200 = effEmaLen > 0 ? ta.ema(close, effEmaLen) : na
+
+[d1Close, d1High, d1Low, d1Time] = request.security(syminfo.tickerid, "D", [close, high, low, time], lookahead=barmerge.lookahead_off)
+var float d1Ema50 = na
+var float d1Atr14 = na
+var float prevD1Close = na
+var int prevD1Time = na
+if not na(d1Close) and (na(prevD1Time) or d1Time != prevD1Time)
+    prevD1Time := d1Time
+    int el = math.max(1, effD1EmaLen > 0 ? effD1EmaLen : 50)
+    float kd = 2.0 / (el + 1.0)
+    d1Ema50 := na(d1Ema50) ? d1Close : (d1Ema50 + kd * (d1Close - d1Ema50))
+    float dTr = na(prevD1Close) ? (d1High - d1Low) : math.max(d1High - d1Low, math.max(math.abs(d1High - prevD1Close), math.abs(d1Low - prevD1Close)))
+    d1Atr14 := na(d1Atr14) ? dTr : (d1Atr14 * 13.0 + dTr) / 14.0
+    prevD1Close := d1Close
+
+float stepRaw = effStepMode == "D1 ATR" ? (nz(d1Atr14, tfAtrVal) * effD1Mult) : effStepMode == "% от цены" ? (close * effStepPct / 100.0) : (tfAtrVal * effTfMult)
+float stepVal = math.max(syminfo.mintick * 10.0, nz(stepRaw, close * 0.03))
+
+// ==========================================
+// СОСТОЯНИЕ ПОЗИЦИИ И ВИРТУАЛЬНЫХ ПРОПУСКОВ
+// ==========================================
+var int mode = 1
+var float refExt = na
+var int prevClosed = 0
+var bool inPos = false
+var float origEntry = na
+var float origQty = 0.0
+var float curSl = na
+var float curTp = na
+var float curR = na
+var float curSlDist = na
+var float extSinceEntry = na
+var int pyrStage = 0
+var float tradeNetSum = 0.0
+var int winStreak = 0
+
+var int pendDir = 0
+var float pendEntry = na
+var float pendSl = na
+var float pendTp = na
+var float pendR = na
+var float pendSlDist = na
+
+var int vSkip = 0
+var bool vArmed = false
+var int vPendDir = 0
+var float vPendEntry = na
+var float vPendSl = na
+var float vPendTp = na
+var float vPendR = na
+var float vPendSlDist = na
+var bool vInPos = false
+var int vDir = 0
+var float vEntry = na
+var float vSl = na
+var float vTp = na
+var float vR = na
+var float vSlDist = na
+var float vExt = na
+
+checkSeg(float a, float b, int d, float slPx, float tpPx) =>
+    float lo = math.min(a, b)
+    float hi = math.max(a, b)
+    int res = 0
+    if d > 0
+        if b < a and slPx >= lo and slPx <= hi
+            res := -1
+        else if b > a and tpPx >= lo and tpPx <= hi
+            res := 1
+    else
+        if b > a and slPx >= lo and slPx <= hi
+            res := -1
+        else if b < a and tpPx >= lo and tpPx <= hi
+            res := 1
+    res
+
+wantDir() =>
+    int res = mode
+    if effDirMode == "По D1 EMA50"
+        res := na(d1Ema50) ? 0 : (close >= d1Ema50 ? 1 : -1)
+    else if effDirMode == "По EMA200"
+        res := na(ema200) ? 0 : (close >= ema200 ? 1 : -1)
+    else if effDirMode == "По D1 + EMA200"
+        bool d1OkL = na(d1Ema50) or close > d1Ema50
+        bool eOkL  = na(ema200) or close > ema200
+        bool d1OkS = na(d1Ema50) or close < d1Ema50
+        bool eOkS  = na(ema200) or close < ema200
+        res := (d1OkL and eOkL) ? 1 : (d1OkS and eOkS) ? -1 : 0
+    res
+
+if bar_index == 0
+    mode := effStartDir
+    refExt := mode == 1 ? high : low
+
+// 1. Обработка закрытия сделок
+if strategy.closedtrades > prevClosed
+    for k = prevClosed to strategy.closedtrades - 1
+        tradeNetSum += strategy.closedtrades.profit(k)
+    prevClosed := strategy.closedtrades
+
+    if strategy.position_size == 0
+        float exitPx = strategy.closedtrades.exit_price(strategy.closedtrades - 1)
+        int dirRef = inPos ? mode : pendDir
+        bool hitSl = tradeNetSum < 0.0
+        winStreak := hitSl ? 0 : (winStreak + 1)
+        inPos := false
+        origEntry := na
+        origQty := 0.0
+        curSl := na
+        curTp := na
+        curR := na
+        curSlDist := na
+        extSinceEntry := na
+        pyrStage := 0
+        tradeNetSum := 0.0
+        strategy.cancel_all()
+        if hitSl
+            if effDirMode == "Переворот после SL"
+                mode := -dirRef
+            refExt := mode == 1 ? math.max(exitPx, high) : math.min(exitPx, low)
+            if effSkip > 0
+                vSkip := effSkip
+                vArmed := false
+                vInPos := false
+        else
+            refExt := mode == 1 ? math.max(exitPx, high) : math.min(exitPx, low)
+
+// 2. Виртуальный пропуск после SL (если skip > 0)
+if strategy.position_size == 0 and vSkip > 0
+    strategy.cancel_all()
+    if vArmed and not vInPos
+        if vPendDir == 1 and low <= vPendEntry
+            float vFill = math.min(open, vPendEntry)
+            vInPos := true
+            vDir := 1
+            vEntry := vFill
+            vSl := vPendSl
+            vTp := vPendTp
+            vR := vPendR
+            vSlDist := vPendSlDist
+            vExt := math.min(vFill, low)
+            vArmed := false
+        else if vPendDir == -1 and high >= vPendEntry
+            float vFill = math.max(open, vPendEntry)
+            vInPos := true
+            vDir := -1
+            vEntry := vFill
+            vSl := vPendSl
+            vTp := vPendTp
+            vR := vPendR
+            vSlDist := vPendSlDist
+            vExt := math.max(vFill, high)
+            vArmed := false
+
+    if vInPos
+        int vHit = 0
+        float vExitPx = na
+        if (vDir > 0 and open <= vSl) or (vDir < 0 and open >= vSl)
+            vHit := -1
+            vExitPx := open
+        else if (vDir > 0 and open >= vTp) or (vDir < 0 and open <= vTp)
+            vHit := 1
+            vExitPx := open
+        else
+            float p1 = (high - open) < (open - low) ? high : low
+            float p2 = (high - open) < (open - low) ? low : high
+            int s1 = checkSeg(open, p1, vDir, vSl, vTp)
+            if s1 != 0
+                vHit := s1
+                vExitPx := s1 == -1 ? vSl : vTp
+            else
+                int s2 = checkSeg(p1, p2, vDir, vSl, vTp)
+                if s2 != 0
+                    vHit := s2
+                    vExitPx := s2 == -1 ? vSl : vTp
+                else
+                    int s3 = checkSeg(p2, close, vDir, vSl, vTp)
+                    if s3 != 0
+                        vHit := s3
+                        vExitPx := s3 == -1 ? vSl : vTp
+        if vHit != 0
+            vInPos := false
+            vArmed := false
+            if vHit == -1 and effDirMode == "Переворот после SL"
+                mode := -vDir
+            refExt := mode == 1 ? math.max(vExitPx, high) : math.min(vExitPx, low)
+            vSkip := math.max(0, vSkip - 1)
+        else
+            vExt := vDir > 0 ? math.min(vExt, low) : math.max(vExt, high)
+            if effDdTrig > 0.0
+                if vDir > 0 and vEntry - vExt > vSlDist * (effDdTrig / 100.0)
+                    vTp := math.min(vTp, vExt + vR)
+                else if vDir < 0 and vExt - vEntry > vSlDist * (effDdTrig / 100.0)
+                    vTp := math.max(vTp, vExt - vR)
+
+    if not vInPos and vSkip > 0
+        int wd = wantDir()
+        if wd == 0
+            vArmed := false
+        else
+            if wd != mode
+                mode := wd
+                refExt := mode == 1 ? high : low
+            refExt := mode == 1 ? math.max(nz(refExt, high), high) : math.min(nz(refExt, low), low)
+            if mode == 1 and refExt - stepVal >= close
+                refExt := high
+            if mode == -1 and refExt + stepVal <= close
+                refExt := low
+            float ve = refExt - mode * stepVal
+            float vt = refExt * (1.0 + mode * (effTpOver / 100.0))
+            float vr = math.abs(vt - ve)
+            float vsd = effSlPct > 0.0 ? stepVal * (effSlPct / 100.0) : vr
+            float vs = ve - mode * vsd
+            if ve > 0.0 and vs > 0.0 and vt > 0.0 and ((mode == 1 and ve < close) or (mode == -1 and ve > close))
+                vPendDir := mode
+                vPendEntry := ve
+                vPendSl := vs
+                vPendTp := vt
+                vPendR := vr
+                vPendSlDist := vsd
+                vArmed := true
+            else
+                vArmed := false
+
+// 3. Сопровождение открытой позиции / постановка лимитного ордера
+float pyrTriggerPx = na
+bool hasPendOrder = false
+
+if strategy.position_size != 0
+    if not inPos
+        inPos := true
+        mode := strategy.position_size > 0 ? 1 : -1
+        origEntry := strategy.position_avg_price
+        origQty := math.abs(strategy.position_size)
+        curSl := pendSl
+        curTp := pendTp
+        curR := pendR
+        curSlDist := pendSlDist
+        extSinceEntry := mode == 1 ? math.min(origEntry, low) : math.max(origEntry, high)
+        pyrStage := 0
+        strategy.cancel(mode == 1 ? "Long" : "Short")
+
+    int pDir = mode
+    extSinceEntry := pDir > 0 ? math.min(extSinceEntry, low) : math.max(extSinceEntry, high)
+    if effDdTrig > 0.0
+        if pDir > 0 and origEntry - extSinceEntry > curSlDist * (effDdTrig / 100.0)
+            curTp := math.min(curTp, extSinceEntry + curR)
+        else if pDir < 0 and extSinceEntry - origEntry > curSlDist * (effDdTrig / 100.0)
+            curTp := math.max(curTp, extSinceEntry - curR)
+
+    if pyrStage == 0 and effPyr1R > 0.0 and effPyrPct > 0.0
+        float pp1 = origEntry + pDir * effPyr1R * curSlDist
+        if pDir > 0 ? high >= pp1 : low <= pp1
+            pyrStage := 1
+            if effPyrBe
+                curSl := pDir > 0 ? math.max(curSl, origEntry) : math.min(curSl, origEntry)
+        else if (pDir > 0 ? pp1 < curTp and pp1 > close : pp1 > curTp and pp1 < close and pp1 > 0.0)
+            pyrTriggerPx := pp1
+            float addQ1 = math.min(origQty * (effPyrPct / 100.0), strategy.equity > 0.0 ? math.max(0.0, (strategy.equity * effPyrMaxL) / close - math.abs(strategy.position_size)) : 0.0)
+            if addQ1 > 0.000001
+                strategy.entry("Pyr1", pDir > 0 ? strategy.long : strategy.short, qty=addQ1, stop=pp1, comment="Доливка 1")
+
+    if pyrStage == 1 and effPyr2R > 0.0 and effPyrPct > 0.0
+        float pp2 = origEntry + pDir * effPyr2R * curSlDist
+        if pDir > 0 ? high >= pp2 : low <= pp2
+            pyrStage := 2
+        else if (pDir > 0 ? pp2 < curTp and pp2 > close : pp2 > curTp and pp2 < close and pp2 > 0.0)
+            pyrTriggerPx := pp2
+            float addQ2 = math.min(origQty * (effPyrPct / 100.0), strategy.equity > 0.0 ? math.max(0.0, (strategy.equity * effPyrMaxL) / close - math.abs(strategy.position_size)) : 0.0)
+            if addQ2 > 0.000001
+                strategy.entry("Pyr2", pDir > 0 ? strategy.long : strategy.short, qty=addQ2, stop=pp2, comment="Доливка 2")
+
+    strategy.exit(pDir > 0 ? "ExitL" : "ExitS", "", stop=curSl, limit=curTp, comment_loss="SL", comment_profit="TP")
+else if vSkip == 0
+    inPos := false
+    int wd = wantDir()
+    if wd == 0
+        pendDir := 0
+        pendEntry := na
+        refExt := na
+        strategy.cancel_all()
+    else
+        if wd != mode
+            mode := wd
+            refExt := mode == 1 ? high : low
+            strategy.cancel_all()
+        refExt := mode == 1 ? math.max(nz(refExt, high), high) : math.min(nz(refExt, low), low)
+        if mode == 1 and refExt - stepVal >= close
+            refExt := high
+        if mode == -1 and refExt + stepVal <= close
+            refExt := low
+
+        float entryPx = refExt - mode * stepVal
+        float tpPx = refExt * (1.0 + mode * (effTpOver / 100.0))
+        float rDist = math.abs(tpPx - entryPx)
+        float slDist = effSlPct > 0.0 ? stepVal * (effSlPct / 100.0) : rDist
+        float slPx = entryPx - mode * slDist
+        float slFrac = entryPx > 0.0 ? slDist / entryPx : 0.0
+        float rm = winStreak > 0 and effWinMult > 1.0 ? math.pow(effWinMult, math.min(winStreak, effWinMax)) : 1.0
+        float lev = effRisk > 0.0 and slFrac > 0.0 ? math.min(effMaxLev, (effRisk * rm / 100.0) / slFrac) : 1.0
+        float orderQty = strategy.equity > 0.0 ? (strategy.equity * lev) / close : na
+
+        if entryPx > 0.0 and slPx > 0.0 and tpPx > 0.0 and rDist > 0.0 and slDist > 0.0 and not na(orderQty) and orderQty > 0.0 and ((mode == 1 and entryPx < close) or (mode == -1 and entryPx > close))
+            hasPendOrder := true
+            pendDir := mode
+            pendEntry := entryPx
+            pendSl := slPx
+            pendTp := tpPx
+            pendR := rDist
+            pendSlDist := slDist
+            if mode == 1
+                strategy.cancel("Short")
+                strategy.cancel("Pyr1")
+                strategy.cancel("Pyr2")
+                strategy.entry("Long", strategy.long, qty=orderQty, limit=entryPx, comment="Лонг лимит")
+                strategy.exit("ExitL", "", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
+            else
+                strategy.cancel("Long")
+                strategy.cancel("Pyr1")
+                strategy.cancel("Pyr2")
+                strategy.entry("Short", strategy.short, qty=orderQty, limit=entryPx, comment="Шорт лимит")
+                strategy.exit("ExitS", "", stop=slPx, limit=tpPx, comment_loss="SL", comment_profit="TP")
+        else
+            strategy.cancel_all()
+
+// ==========================================
+// ОТОБРАЖЕНИЕ НА ГРАФИКЕ
+// ==========================================
+plot(showEma and effEmaLen > 0 ? ema200 : na, "EMA200", color=#ff9800, linewidth=1)
+plot(showEma and effD1EmaLen > 0 ? d1Ema50 : na, "D1 EMA50", color=#9c27b0, linewidth=2)
+plot(showPending and not inPos and vSkip == 0 and hasPendOrder ? pendEntry : na, "Лимитка входа", color=#2962ff, linewidth=2)
+plot(showLevels and inPos ? curTp : na, "Активный TP", color=#26a69a, linewidth=2)
+plot(showLevels and inPos ? curSl : na, "Стоп SL", color=#ef5350, linewidth=2)
+plot(showPyrLevel and inPos ? pyrTriggerPx : na, "Уровень пирамидинга", color=#ff9800, linewidth=1)

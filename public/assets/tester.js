@@ -134,6 +134,21 @@
       cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
       inputs: { preset: 'PRO Сейф (H1): H4+D1+EMA200 · SL 4.5 / Trail 8→3.5 ATR (Риск 2% ≤2.5x)', htfFilter: 'По H4 + D1', emaLen: 200, exitOnFlip: false, slAtr: 4.5, tpAtr: 0, trailActAtr: 8.0, trailAtr: 3.5, riskPct: 2.0, maxLev: 2.5, winMult: 1.0 },
     },
+    step_v3_h1: {
+      scriptName: 'Step Pullback v3 (Adaptive PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO H1 Универсал: H1 ATR ×3.5 · SL 125% · Пир.2× (Риск 4% ≤5x)' },
+    },
+    step_v3_h1_safe: {
+      scriptName: 'Step Pullback v3 (Adaptive PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '60', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO H1 Сейф: H1 ATR ×3.5 · SL 125% · Пир.+50% (Риск 3% ≤4.5x)' },
+    },
+    step_v3_h4: {
+      scriptName: 'Step Pullback v3 (Adaptive PRO)',
+      cat: 'linear', sym: 'BTCUSDT', tf: '240', period: '730', cap: '10000', comm: '0.055', slip: '0',
+      inputs: { preset: 'PRO H4 Снайпер (D1+EMA200): D1 ATR ×1.4 · SL 100% · Пир.2× (Риск 4% ≤5x)' },
+    },
     step_v2_bal: {
       scriptName: 'Step Pullback v2 (PRO)',
       cat: 'linear', sym: 'BTCUSDT', tf: '15', period: '730', cap: '10000', comm: '0.055', slip: '0',
