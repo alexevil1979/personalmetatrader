@@ -26,4 +26,22 @@ final class Db
         }
         return self::$pdo;
     }
+
+    public static function reset(): void
+    {
+        self::$pdo = null;
+    }
+
+    public static function ensureAlive(): PDO
+    {
+        if (self::$pdo !== null) {
+            try {
+                self::$pdo->query('SELECT 1');
+                return self::$pdo;
+            } catch (\Throwable) {
+                self::$pdo = null;
+            }
+        }
+        return self::pdo();
+    }
 }

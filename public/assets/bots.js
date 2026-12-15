@@ -395,6 +395,7 @@
             <div class="bi-kv"><span>Средний вход</span><b>${fmtPx(pos.avgEntry)}</b></div>
             <div class="bi-kv"><span>Объём / Номинал</span><b>${Number(pos.totalQty).toFixed(4)} (~$${Math.round(pos.totalQty * livePx)})</b></div>
             <div class="bi-kv"><span>SL 1-й ноги</span><b class="dn">${pos.sl0 !== null ? `${fmtPx(pos.sl0)} (${fmtDist(pos.sl0)}${slRiskTxt})` : '—'}</b></div>
+            ${(pos.tpTarget !== null && pos.tpTarget !== undefined) ? `<div class="bi-kv"><span>Активный TP</span><b class="up">${fmtPx(pos.tpTarget)} (${fmtDist(pos.tpTarget)} / +$${Number(pos.tpProfitUsd || 0).toFixed(0)})</b></div>` : ''}
             <div class="bi-kv"><span>Цель пирамидинга</span><b style="color:#ff9800">${pos.pyrTarget !== null ? `${fmtPx(pos.pyrTarget)} (${fmtDist(pos.pyrTarget)})` : 'Макс. ног'}</b></div>
           </div>
           ${pos.legs && pos.legs.length ? `<div class="bi-legs">${pos.legs.map((l) => {

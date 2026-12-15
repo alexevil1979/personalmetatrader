@@ -297,14 +297,28 @@ final class PaperBots
 
     public static function refreshAllDue(int $maxAgeSec = 55): int
     {
-        $cutoff = time() - max(10, $maxAgeSec);
-        $st = Db::pdo()->prepare("SELECT * FROM paper_bots WHERE status='running' AND (last_run_at IS NULL OR last_run_at <= ?) ORDER BY id");
-        $st->execute([$cutoff]);
+        $now = time();
+        $st = Db::pdo()->query("SELECT * FROM paper_bots WHERE status='running' ORDER BY id");
         $rows = $st->fetchAll();
         $n = 0;
         foreach ($rows as $r) {
-            self::evaluateRow($r);
-            $n++;
+            $tf = (string) ($r['tf'] ?? '60');
+            $mainSec = (self::PERIOD_MIN[$tf] ?? 60) * 60;
+            $lastRun = !empty($r['last_run_at']) ? (int) $r['last_run_at'] : 0;
+            $snap = !empty($r['snapshot_json']) ? json_decode((string) $r['snapshot_json'], true) : null;
+            $lastBar = is_array($snap) ? (int) ($snap['lastBarTime'] ?? 0) : 0;
+
+            $curOpen = (int) (floor($now / $mainSec) * $mainSec);
+            $expectedClosedBar = $curOpen - $mainSec;
+            $barDue = ($lastBar === 0)
+                || ($lastBar < $expectedClosedBar && ($now - $curOpen) >= 8 && ($now - $lastRun) >= 45);
+            $errDue = !empty($r['last_error']) && ($now - $lastRun) >= 120;
+            $syncDue = ($now - $lastRun) >= 900;
+
+            if ($barDue || $errDue || $syncDue) {
+                self::evaluateRow($r);
+                $n++;
+            }
         }
         return $n;
     }
@@ -986,6 +1000,7 @@ final class PaperBots
             }
 
             $nextSteps = [];
+            $tpUsd = $tpAct !== null ? round(abs($tpAct - $avgEntry) * $totQty, 2) : null;
             if ($pyr !== null) {
                 $pyrDist = $pctDiff($pyr);
                 $nextNum = count($open);
@@ -993,12 +1008,20 @@ final class PaperBots
             } else {
                 $nextSteps[] = 'Все запланированные доливки уже открыты (максимум пирамидинга достигнут).';
             }
+            if ($tpAct !== null) {
+                $tpDist = $pctDiff($tpAct);
+                $nextSteps[] = "Целевой тейк-профит (Активный TP): " . round($tpAct, $scale) . " (" . ($tpDist >= 0 ? '+' : '') . $tpDist . "%, потенциал ~+$" . number_format($tpUsd, 2, '.', '') . ").";
+            }
             if ($sl0 !== null) {
                 $slDist = $pctDiff($sl0);
                 $isBe = ($dir > 0 && $sl0 >= (float) $main['price']) || ($dir < 0 && $sl0 <= (float) $main['price']);
                 $nextSteps[] = ($isBe ? 'Стоп 1-й ноги уже защищён (в БУ/плюсе) на ' : 'Защитный стоп-лосс 1-й ноги стоит на ') . round($sl0, $scale) . " ({$slDist}% от цены" . ($slRiskUsd !== null ? ", риск ~-$" . number_format($slRiskUsd, 2, '.', '') : '') . ").";
             }
-            $nextSteps[] = "Досрочное закрытие сработает при обратном сигнале стратегии в сторону " . ($dir > 0 ? 'SHORT' : 'LONG') . '.';
+            if ($p['kind'] === 'step_pullback' && str_contains($preset, 'Универсал')) {
+                $nextSteps[] = 'Разворот направления происходит автоматически только после срабатывания SL.';
+            } else {
+                $nextSteps[] = "Досрочное закрытие сработает при обратном сигнале стратегии в сторону " . ($dir > 0 ? 'SHORT' : 'LONG') . '.';
+            }
 
             return [
                 'mode' => 'open',
@@ -1020,6 +1043,9 @@ final class PaperBots
                     'sl0' => $sl0 !== null ? round($sl0, $scale) : null,
                     'sl0DistPct' => $sl0 !== null ? $pctDiff($sl0) : null,
                     'slRiskUsd' => $slRiskUsd,
+                    'tpTarget' => $tpAct !== null ? round($tpAct, $scale) : null,
+                    'tpDistPct' => $tpAct !== null ? $pctDiff($tpAct) : null,
+                    'tpProfitUsd' => $tpUsd,
                     'sl1' => $sl1 !== null ? round($sl1, $scale) : null,
                     'sl2' => $sl2 !== null ? round($sl2, $scale) : null,
                     'pyrTarget' => $pyr !== null ? round($pyr, $scale) : null,
@@ -1228,7 +1254,10 @@ final class PaperBots
         if ($planSl !== null) {
             $nextSteps[] = "При срабатывании входа откроется ~$" . number_format($estNotional, 0, '.', ' ') . " (" . number_format($estLev, 1) . "× плечо, риск ~$" . number_format(min($riskUsd, $estQty * $rDist), 2) . ") со стопом на {$planSl}" . ($planPyr1 !== null ? " и доливкой 1 на {$planPyr1}." : '.');
         }
-        if ($d1Ema !== null && $macroAligned) {
+        $isFlipSp = ($p['kind'] === 'step_pullback') && (str_contains($preset, 'Универсал') || str_contains($preset, 'H1 Сейф'));
+        if ($isFlipSp) {
+            $nextSteps[] = 'Разворот направления в этой конфигурации происходит автоматически после срабатывания SL (без привязки к пробою D1 EMA50).';
+        } elseif ($d1Ema !== null && $macroAligned) {
             $revLbl = $targetDir > 0 ? 'SHORT' : 'LONG';
             $nextSteps[] = "Если цена пробьёт D1 EMA50 (" . round($d1Ema, $scale) . ", " . ($pctDiff($d1Ema) >= 0 ? '+' : '') . $pctDiff($d1Ema) . "%), бот сменит режим поиска на {$revLbl}.";
         }
@@ -1282,16 +1311,48 @@ final class PaperBots
         return $events;
     }
 
+    private static function liveTickers(array $bots): array
+    {
+        $cats = [];
+        foreach ($bots as $b) {
+            $cats[(string) ($b['category'] ?? 'linear')] = true;
+        }
+        $out = [];
+        foreach (array_keys($cats) as $cat) {
+            try {
+                $t = Market::tickers($cat);
+                if (is_array($t)) {
+                    $out[$cat] = $t;
+                }
+            } catch (\Throwable) {
+                // ignore transient upstream ticker failure
+            }
+        }
+        return $out;
+    }
+
     private static function resolveFillPrice(array $row, ?float $clientPx): float
     {
         $mktPx = 0.0;
+        $cat = (string) $row['category'];
+        $sym = (string) $row['symbol'];
         try {
-            $fresh = Market::candles((string) $row['category'], (string) $row['symbol'], (string) $row['tf'], null, 2);
-            if ($fresh) {
-                $mktPx = (float) ($fresh[count($fresh) - 1]['close'] ?? 0);
+            $t = Market::tickers($cat);
+            if (isset($t[$sym]['last']) && is_numeric($t[$sym]['last'])) {
+                $mktPx = (float) $t[$sym]['last'];
             }
         } catch (\Throwable) {
-            // fallback to latest snapshot price
+            // fallback to closed candle
+        }
+        if ($mktPx <= 0.0) {
+            try {
+                $fresh = Market::candles($cat, $sym, (string) $row['tf'], null, 2);
+                if ($fresh) {
+                    $mktPx = (float) ($fresh[count($fresh) - 1]['close'] ?? 0);
+                }
+            } catch (\Throwable) {
+                // fallback to latest snapshot price
+            }
         }
         if ($mktPx <= 0.0 && !empty($row['snapshot_json'])) {
             $snap = json_decode((string) $row['snapshot_json'], true);
@@ -1398,16 +1459,40 @@ final class PaperBots
             return;
         }
 
+        $tickers = self::liveTickers($bots);
+        $liveBotView = static function (array $b) use ($tickers): array {
+            $snap = $b['snapshot'] ?? [];
+            $m = $snap['metrics'] ?? [];
+            $cap = (float) ($m['initialCapital'] ?? $b['initial_capital']);
+            $baseEq = (float) ($m['finalEquity'] ?? $cap);
+            $baseOpen = (float) ($m['openProfit'] ?? 0.0);
+            $open = $snap['openTrades'] ?? [];
+            $cat = (string) ($b['category'] ?? 'linear');
+            $sym = (string) ($b['symbol'] ?? '');
+            $tPx = isset($tickers[$cat][$sym]['last']) && is_numeric($tickers[$cat][$sym]['last'])
+                ? (float) $tickers[$cat][$sym]['last']
+                : 0.0;
+            $liveOpen = $baseOpen;
+            if ($open && $tPx > 0.0) {
+                $liveOpen = 0.0;
+                foreach ($open as $o) {
+                    $liveOpen += ((int) ($o['dir'] ?? 1)) * ($tPx - (float) ($o['price'] ?? 0)) * (float) ($o['qty'] ?? 0);
+                }
+            }
+            $eq = $open ? ($baseEq + ($liveOpen - $baseOpen)) : $baseEq;
+            return ['cap' => $cap, 'eq' => $eq, 'openProfit' => $liveOpen, 'livePx' => $tPx];
+        };
+
         $changed = false;
-        // 1. Per-bot drawdown limit
+        // 1. Per-bot live drawdown limit (checks intrabar ticker price!)
         if ($g['max_bot_dd_pct'] > 0.0) {
             foreach ($bots as $b) {
                 if ($b['status'] !== 'running' && empty($b['snapshot']['openTrades'])) {
                     continue;
                 }
-                $m = $b['snapshot']['metrics'] ?? [];
-                $cap = (float) ($m['initialCapital'] ?? $b['initial_capital']);
-                $eq = (float) ($m['finalEquity'] ?? $cap);
+                $lv = $liveBotView($b);
+                $cap = $lv['cap'];
+                $eq = $lv['eq'];
                 $botDd = ($cap > 0.0 && $eq < $cap) ? (($cap - $eq) / $cap * 100.0) : 0.0;
                 if ($botDd >= $g['max_bot_dd_pct']) {
                     if ($g['auto_action'] === 'alert_only' && $g['last_triggered_at'] !== null && (time() - $g['last_triggered_at']) < 600) {
@@ -1415,7 +1500,7 @@ final class PaperBots
                     }
                     $msg = "Авто-стоп «{$b['name']}»: просадка -" . number_format($botDd, 2, '.', '') . "% ≥ лимита {$g['max_bot_dd_pct']}%";
                     if ($g['auto_action'] === 'kill_all') {
-                        self::action($uid, (int) $b['id'], 'stop', ['reason' => $msg]);
+                        self::action($uid, (int) $b['id'], 'stop', ['reason' => $msg, 'price' => $lv['livePx'] > 0 ? $lv['livePx'] : null]);
                         $changed = true;
                     } elseif ($g['auto_action'] === 'pause_all' && $b['status'] === 'running') {
                         self::action($uid, (int) $b['id'], 'pause', ['reason' => $msg]);
@@ -1434,26 +1519,28 @@ final class PaperBots
             $bots = self::list($uid);
         }
 
-        // 2. Portfolio drawdown & 24h loss limit
+        // 2. Portfolio live drawdown & 24h loss limit
         $totCap = 0.0;
         $totEq = 0.0;
         $runningCnt = 0;
         $openCnt = 0;
         $dailyPnl = 0.0;
         $dayCut = time() - 86400;
+        $flatPrices = [];
 
         foreach ($bots as $b) {
             $snap = $b['snapshot'] ?? [];
-            $m = $snap['metrics'] ?? [];
-            $cap = (float) ($m['initialCapital'] ?? $b['initial_capital']);
-            $eq = (float) ($m['finalEquity'] ?? $cap);
-            $totCap += $cap;
-            $totEq += $eq;
+            $lv = $liveBotView($b);
+            $totCap += $lv['cap'];
+            $totEq += $lv['eq'];
+            if ($lv['livePx'] > 0.0) {
+                $flatPrices[(string) $b['symbol']] = $lv['livePx'];
+            }
             if ($b['status'] === 'running') {
                 $runningCnt++;
             }
             $openCnt += count($snap['openTrades'] ?? []);
-            $dailyPnl += (float) ($m['openProfit'] ?? 0.0);
+            $dailyPnl += $lv['openProfit'];
             foreach ($snap['trades'] ?? [] as $tr) {
                 if ((int) ($tr['exitTime'] ?? 0) >= $dayCut) {
                     $dailyPnl += (float) ($tr['net'] ?? 0.0);
@@ -1490,6 +1577,7 @@ final class PaperBots
             self::emergency($uid, [
                 'action' => $g['auto_action'],
                 'reason' => $msg,
+                'prices' => $flatPrices,
                 '_from_guard' => true,
             ]);
         }
